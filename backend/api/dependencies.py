@@ -27,7 +27,9 @@ def get_or_404(
     *,
     for_update: bool = False,
 ) -> Model:
-    record = session.get(model, identity, with_for_update=for_update)
+    record = session.get(
+        model, identity, with_for_update=for_update, populate_existing=for_update
+    )
     if record is None:
         raise HTTPException(status_code=404, detail=detail)
     return record

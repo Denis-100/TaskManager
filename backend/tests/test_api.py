@@ -4,6 +4,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.orm import Session
 
+from backend.api.authentication import get_current_user
 from backend.db.models import User
 from backend.db.passwords import verify_password
 from backend.main import create_app
@@ -21,27 +22,15 @@ USER_FIELDS = {
 
 
 @pytest.fixture
-def anyio_backend():
-    return "asyncio"
-
-
-def api_client(app):
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
-
-
-@pytest.fixture
-async def client(database):
-    app = create_app(database.url)
-    async with app.router.lifespan_context(app), api_client(app) as test_client:
-        yield test_client
-
-
-@pytest.fixture
-async def client_without_database():
-    # Documentation and invalid requests do not need a database connection.
+async def client_without_database(jwt_secret):
+    # Isolate request validation and OpenAPI from database-backed authentication.
     app = create_app("postgresql://localhost/unused")
-    async with app.router.lifespan_context(app), api_client(app) as test_client:
-        yield test_client
+    app.dependency_overrides[get_current_user] = lambda: User(id=1, role="admin")
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        yield client
 
 
 async def create_user(client, login, *, role="user"):
@@ -73,6 +62,10 @@ async def test_swagger_and_openapi(client_without_database):
     schema = response.json()
     assert set(schema["paths"]["/tasks/{task_id}"]) == {"get", "patch", "delete"}
     assert set(schema["paths"]["/projects/{project_id}/members"]) == {"get", "post"}
+    bearer = schema["components"]["securitySchemes"]["HTTPBearer"]
+    assert (bearer["scheme"], bearer["bearerFormat"]) == ("bearer", "JWT")
+    assert schema["paths"]["/auth/me"]["get"]["security"] == [{"HTTPBearer": []}]
+    assert not schema["paths"]["/auth/login"]["post"].get("security")
     assert "password" not in schema["components"]["schemas"]["UserRead"]["properties"]
     assert schema["components"]["schemas"]["UserCreate"]["properties"]["password"][
         "writeOnly"
@@ -80,7 +73,8 @@ async def test_swagger_and_openapi(client_without_database):
 
 
 async def test_user_crud_and_password_not_exposed(client, database):
-    assert (await client.get("/users")).json() == []
+    initial_users = (await client.get("/users")).json()
+    assert [user["login"] for user in initial_users] == ["admin"]
     response = await client.post("/users", json=USER_FIELDS)
     assert response.status_code == 201
     user_id = response.json()["id"]
@@ -101,7 +95,7 @@ async def test_user_crud_and_password_not_exposed(client, database):
 
     url = f"/users/{user_id}"
     assert (await client.get(url)).json() == expected
-    assert (await client.get("/users")).json() == [expected]
+    assert (await client.get("/users")).json() == [*initial_users, expected]
 
     updated = {**expected, "first_name": "New name", "email": None, "role": "manager"}
     response = await client.patch(

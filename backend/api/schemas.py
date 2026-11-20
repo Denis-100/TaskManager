@@ -66,16 +66,44 @@ class ReadModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class UserCreate(RequestBody):
+Password = Annotated[
+    SecretStr, Field(min_length=1, max_length=1024), AfterValidator(validate_password)
+]
+
+
+def validate_new_password(value: SecretStr) -> SecretStr:
+    if value.get_secret_value().isspace():
+        raise ValueError("A password must contain a non-whitespace character.")
+    return validate_password(value)
+
+
+NewPassword = Annotated[
+    SecretStr,
+    Field(min_length=12, max_length=1024),
+    AfterValidator(validate_new_password),
+]
+
+
+class Credentials(RequestBody):
     login: Login
+    password: Password
+
+
+class UserCreate(Credentials):
     first_name: PersonName
     last_name: PersonName
-    password: Annotated[
-        SecretStr,
-        Field(min_length=1, max_length=1024),
-        AfterValidator(validate_password),
-    ]
+    password: NewPassword
     email: Email | None = None
+
+
+class PasswordChange(RequestBody):
+    old_password: Password
+    new_password: NewPassword
+
+
+class AccessToken(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
 
 
 # A missing PATCH key is optional. Only nullable columns accept an explicit null.
