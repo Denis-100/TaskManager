@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TaskManager</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>TaskManager</h1>
+    <div id="session" hidden>
+      <p id="identity"></p>
+      <nav aria-label="Разделы">
+        <button type="button" data-view="projects">Проекты</button>
+        <button type="button" data-view="users" hidden>Пользователи</button>
+        <button type="button" data-view="profile">Профиль</button>
+        <button type="button" id="logout">Выйти</button>
+      </nav>
+    </div>
+  </header>
+  <p id="status" role="status" hidden></p>
+  <main>
+    <section id="auth" hidden>
+      <h2>Вход</h2>
+      <form id="login">
+        <label>Логин <input name="login" required maxlength="50" autocomplete="username"></label>
+        <label>Пароль <input name="password" type="password" required maxlength="1024" autocomplete="current-password"></label>
+        <button>Войти</button>
+      </form>
+      <details>
+        <summary>Регистрация</summary>
+        <div id="registration"></div>
+      </details>
+    </section>
+    <section id="view" aria-label="Рабочая область" hidden></section>
+  </main>
+</body>
+</html>
