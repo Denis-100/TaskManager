@@ -1,6 +1,6 @@
 # TaskManager
 
-TaskManager — менеджер задач для командной работы. В нём можно будет создавать проекты, собирать команды, назначать задачи и отслеживать сроки и прогресс.
+TaskManager — менеджер задач для командной работы. В нём можно создавать проекты, собирать команды, назначать задачи и отслеживать сроки и прогресс.
 
 ## Что уже реализовано
 
@@ -11,11 +11,11 @@ TaskManager — менеджер задач для командной работ
 | `project_members` | Участники проектов. Составной первичный ключ реализует связь «многие ко многим» между пользователями и проектами. |
 | `tasks` | Задачи с необязательными исполнителем и дедлайном. Статусы — `todo`, `in_progress`, `done`. Приоритеты — `low`, `medium`, `high`. По умолчанию используются `todo` и `medium`. |
 
-База запрещает назначать задачу пользователю вне проекта. При удалении участника задача сохраняется, а назначение снимается. Удаление проекта удаляет его задачи и членства. Проверки прав на действия пользователей относятся к будущему API.
+База запрещает назначать задачу пользователю вне проекта. При удалении участника задача сохраняется, а назначение снимается. Удаление проекта удаляет его задачи и членства. Проверки прав на действия пользователей появятся в следующей практике.
 
 ## Установка на Windows
 
-Понадобятся Git, Python 3.10+, PostgreSQL 15+ и pgAdmin 4.
+Понадобятся Git, Python 3.12, PostgreSQL 15+ и pgAdmin 4.
 
 ### 1. Склонируйте репозиторий
 
@@ -24,7 +24,7 @@ TaskManager — менеджер задач для командной работ
 ```powershell
 git clone https://github.com/Denis-100/TaskManager.git
 cd TaskManager
-python -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
@@ -46,6 +46,47 @@ $env:DATABASE_URL = 'postgresql+psycopg://taskmanager:YOUR_PASSWORD@localhost:54
 
 Alembic создаст таблицы и ограничения. Последняя команда создаст учётную запись приложения с логином `admin` и запросит пароль от 12 символов. Повторный запуск сохраняет текущий пароль. Пароль администратора приложения и пароль роли PostgreSQL задаются отдельно.
 
+## Запуск FastAPI в PyCharm
+
+Откройте терминал PowerShell в корне проекта. После установки зависимостей и
+применения миграций используйте ту же строку подключения `DATABASE_URL`, что и для Alembic.
+
+```powershell
+$env:DATABASE_URL = 'postgresql+psycopg://taskmanager:YOUR_PASSWORD@localhost:5432/taskmanager'
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload
+```
+
+Откройте [Swagger](http://127.0.0.1:8000/docs). В `POST /users` новый пользователь
+получает роль `user`. Для локальной проверки измените роль через
+`PATCH /users/{user_id}` с телом `{"role":"manager"}` и передайте ID этого
+пользователя в `manager_id` при создании проекта. PostgreSQL добавит руководителя
+в команду автоматически. Для дедлайна используйте дату и время с часовым поясом,
+например `2027-08-10T12:30:00+03:00`. В PATCH пропущенное поле сохраняет
+текущее значение, а `null` очищает необязательное поле.
+
+После создания проекта с ID `1` проверьте его список задач.
+
+```powershell
+curl.exe -i "http://127.0.0.1:8000/tasks?project_id=1"
+```
+
+Пустой проект вернёт HTTP `200` и JSON `[]`. Несуществующий проект вернёт
+HTTP `404` и JSON `{"detail":"Project not found."}`.
+
+### Тесты API
+
+Создайте в pgAdmin отдельную БД `taskmanager_test` с владельцем `taskmanager`.
+Тесты применяют миграции во временных схемах внутри этой базы.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r backend/tests/requirements.txt
+$env:TEST_DATABASE_URL = 'postgresql+psycopg://taskmanager:YOUR_PASSWORD@localhost:5432/taskmanager_test'
+.\.venv\Scripts\python.exe -m pytest backend/tests/test_api.py
+```
+
+Чтобы запустить тесты API и БД вместе, укажите каталог `backend/tests` вместо файла.
+Без `TEST_DATABASE_URL` pytest пропустит интеграционные сценарии.
+
 ## Работа с таблицами в pgAdmin
 
 1. В дереве откройте **Databases → taskmanager → Schemas → public → Tables**. Если таблицы не появились, щёлкните по **Tables** правой кнопкой и выберите **Refresh**.
@@ -60,6 +101,7 @@ ORDER BY login;
 
 ## Структура репозитория
 
+- [backend/main.py](backend/main.py) и [backend/api/](backend/api/) — приложение FastAPI, маршруты и схемы API.
 - [backend/db/](backend/db/) — модели SQLAlchemy, подключение, хеширование и инициализация администратора.
 - [backend/db/migrations/](backend/db/migrations/) — миграции Alembic.
 - [backend/tests/](backend/tests/) — автономные и интеграционные тесты.
