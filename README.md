@@ -1,6 +1,6 @@
 # TaskManager
 
-TaskManager — учебное веб-приложение для управления проектами и задачами. Администратор назначает руководителей, руководители формируют команды и распределяют задачи, участники отмечают ход работы.
+TaskManager — учебный проект по сетевому программированию для Windows. Его цель — разработать веб-приложение для управления проектами и задачами. Администратор назначает руководителей, руководители формируют команды и распределяют задачи, участники отмечают ход работы.
 
 **Текущий этап — база данных.** В репозитории доступны схема PostgreSQL, модели SQLAlchemy, миграции Alembic, команда создания администратора и тесты. Веб-интерфейс и REST API на FastAPI запланированы на следующие этапы.
 
@@ -15,20 +15,17 @@ TaskManager — учебное веб-приложение для управле
 
 База запрещает назначать задачу пользователю вне проекта. При удалении участника задача сохраняется, а назначение снимается. Удаление проекта удаляет его задачи и членства. Проверки прав на действия пользователей относятся к будущему API.
 
-## Локальный запуск
+## Локальный запуск на Windows
 
-Понадобятся Python 3.10+ и PostgreSQL 15+. Для логинов на кириллице выберите локаль PostgreSQL с поддержкой преобразования регистра Unicode, например `C.UTF-8` на Linux.
+Понадобятся Windows, PowerShell, Python 3.10+ и PostgreSQL 15+. Для логинов на кириллице выберите локаль PostgreSQL, которая поддерживает преобразование регистра кириллицы.
 
 ### 1. Подготовьте окружение Python
 
-Выполняйте команды из корня репозитория. Создайте виртуальное окружение командой `python -m venv .venv`, затем активируйте его.
+Откройте PowerShell в корне репозитория.
 
-| Терминал | Команда |
-| --- | --- |
-| Windows PowerShell | `.\.venv\Scripts\Activate.ps1` |
-| Linux или macOS | `source .venv/bin/activate` |
-
-```bash
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
 
@@ -44,21 +41,13 @@ CREATE DATABASE taskmanager OWNER taskmanager;
 
 В терминале проекта задайте `DATABASE_URL`. Замените `YOUR_PASSWORD` на заданный пароль роли PostgreSQL. Специальные символы в пароле нужно закодировать для URL. Храните строку подключения с реальным паролем вне Git.
 
-**Windows PowerShell**
-
 ```powershell
 $env:DATABASE_URL = 'postgresql+psycopg://taskmanager:YOUR_PASSWORD@localhost:5432/taskmanager'
 ```
 
-**Linux или macOS**
-
-```bash
-export DATABASE_URL='postgresql+psycopg://taskmanager:YOUR_PASSWORD@localhost:5432/taskmanager'
-```
-
 ### 3. Примените миграции
 
-```bash
+```powershell
 python -m alembic upgrade head
 python -m alembic current
 ```
@@ -67,7 +56,7 @@ python -m alembic current
 
 ### 4. Создайте администратора приложения
 
-```bash
+```powershell
 python -m backend.db.init_admin
 ```
 
@@ -75,12 +64,12 @@ python -m backend.db.init_admin
 
 ## Тестирование
 
-```bash
+```powershell
 python -m pip install -r backend/tests/requirements.txt
 python -m pytest backend/tests
 ```
 
-Для интеграционных тестов создайте отдельную базу, например `CREATE DATABASE taskmanager_test OWNER taskmanager;`, и задайте `TEST_DATABASE_URL` тем же способом, что и `DATABASE_URL`, указав `taskmanager_test` в конце URL. Тесты создают и удаляют временные схемы. Без этой переменной запускаются автономные проверки, а тесты PostgreSQL пропускаются.
+Для интеграционных тестов создайте отдельную базу, например `CREATE DATABASE taskmanager_test OWNER taskmanager;`, и задайте `TEST_DATABASE_URL` через `$env:TEST_DATABASE_URL` в PowerShell, указав `taskmanager_test` в конце URL. Тесты создают и удаляют временные схемы. Без этой переменной запускаются автономные проверки, а тесты PostgreSQL пропускаются.
 
 ## Структура репозитория
 
