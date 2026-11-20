@@ -4,11 +4,12 @@ from typing import Annotated, TypeVar
 from fastapi import Depends, HTTPException, Path, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.api.schemas import MAX_ID
-from backend.db.models import Base
+from backend.db.models import Base, Project, User
 
 Model = TypeVar("Model", bound=Base)
 
@@ -39,6 +40,40 @@ def get_or_404(
 def apply_changes(record: Base, changes: Mapping[str, object]) -> None:
     for field, value in changes.items():
         setattr(record, field, value)
+
+
+def delete_account(session: Session, actor: User, user_id: int) -> None:
+    # Serialize account deletion so concurrent requests cannot remove both admins.
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext('taskmanager.delete_account'))")
+    )
+    current_actor = session.get(User, actor.id, populate_existing=True)
+    if current_actor is None:
+        raise HTTPException(
+            401,
+            "Invalid or missing access token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if user_id != actor.id and current_actor.role != "admin":
+        raise HTTPException(403, "Administrator access required.")
+
+    user = get_or_404(session, User, user_id, "User not found.", lock=True)
+    if user.role == "admin":
+        admins = session.scalar(
+            select(func.count()).select_from(User).where(User.role == "admin")
+        )
+        if admins <= 1:
+            raise HTTPException(403, "The last administrator cannot be deleted.")
+    if (
+        session.scalar(select(Project.id).where(Project.manager_id == user_id).limit(1))
+        is not None
+    ):
+        raise HTTPException(
+            409, "Reassign the user's projects before deleting the user."
+        )
+
+    session.delete(user)
+    session.commit()
 
 
 async def validation_error(

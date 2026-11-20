@@ -7,6 +7,7 @@ const priorities = { low: "Низкий", medium: "Средний", high: "Вы�
 const tokenKey = "taskmanager.access_token";
 let user = null;
 let busy = false;
+let taskFilters = {};
 
 function message(text, error = false) {
   const status = $("#status");
@@ -18,6 +19,7 @@ function message(text, error = false) {
 function showLogin() {
   sessionStorage.removeItem(tokenKey);
   user = null;
+  taskFilters = {};
   $("#session").hidden = true;
   $("#identity").textContent = "";
   $("#view").replaceChildren();
@@ -52,7 +54,16 @@ async function api(path, { method = "GET", body, authenticated = true } = {}) {
     const explanation = Array.isArray(detail)
       ? detail.map(({ loc, msg }) => `${loc.slice(1).join(".") || "Запрос"} — ${msg}`).join("\n")
       : detail;
-    throw new Error(explanation || `Ошибка HTTP ${response.status}.`);
+    const translated = {
+      "This email is already in use.": "Этот email уже используется.",
+      "The last administrator cannot be deleted.": "Нельзя удалить последнего администратора.",
+      "Reassign the user's projects before deleting the user.": "Сначала передайте проекты этого пользователя другому руководителю.",
+      "The new project manager must have the manager role.": "Выберите пользователя с ролью руководителя.",
+      "Reassign the user's projects before removing their manager role.": "Сначала передайте проекты пользователя, затем измените его роль.",
+      "Project management access required.": "У вас нет права управлять этим проектом.",
+      "The assignee must be a member of the project.": "Исполнитель должен быть участником проекта.",
+    };
+    throw new Error(translated[explanation] || explanation || `Ошибка HTTP ${response.status}.`);
   }
   if (data === null) throw new Error("Сервер вернул неожиданный ответ.");
   return data;
@@ -131,7 +142,38 @@ function table(headers, rows, empty) {
 }
 
 function userName(person) {
-  return `${person.first_name} ${person.last_name} (${person.login}, ID ${person.id})`;
+  return `${person.first_name} ${person.last_name} (@${person.login})`;
+}
+
+function userPicker(label, name, people, { value = "", empty, filterRole = false } = {}) {
+  const search = field("Поиск по ФИО или логину", "search", { type: "search" });
+  const input = search.querySelector("input");
+  input.removeAttribute("name");
+  const role = filterRole ? select("", [["", "Все роли"], ...Object.entries(roles)]) : null;
+  const picker = select(name, []);
+  picker.required = empty === undefined;
+
+  function update(selected) {
+    const terms = input.value.toLocaleLowerCase().trim().split(/\s+/);
+    const matches = people.filter((person) =>
+      (!role?.value || person.role === role.value) &&
+      terms.every((term) => userName(person).toLocaleLowerCase().includes(term)));
+    // Keep an existing assignee selected while the user searches for a replacement.
+    const current = empty && selected && people.find((person) => String(person.id) === selected);
+    if (current && !matches.includes(current)) matches.unshift(current);
+    const options = [["", empty ?? (matches.length ? "Выберите пользователя" : "Нет подходящих пользователей")],
+      ...matches.map((person) => [person.id, userName(person)])];
+    picker.replaceChildren(...select(name, options).children);
+    picker.value = selected;
+    if (picker.selectedIndex < 0) picker.value = "";
+  }
+
+  update(String(value ?? ""));
+  input.addEventListener("input", () => update(picker.value));
+  role?.addEventListener("change", () => update(picker.value));
+  const controls = [search];
+  if (role) controls.push(element("label", "Роль", role));
+  return element("div", ...controls, element("label", label, picker));
 }
 
 function description(text) {
@@ -142,7 +184,7 @@ function description(text) {
 
 function id(value) {
   if (!/^[1-9][0-9]{0,18}$/.test(value) || BigInt(value) > 9223372036854775807n) {
-    throw new Error("Введите положительный ID пользователя.");
+    throw new Error("Выберите значение из списка.");
   }
   const number = Number(value);
   return Number.isSafeInteger(number) ? number : BigInt(value);
@@ -195,6 +237,22 @@ async function startSession() {
 }
 
 function showProfile() {
+  const update = form([
+    field("Имя", "first_name", { required: true, maxLength: 100, value: user.first_name }),
+    field("Фамилия", "last_name", { required: true, maxLength: 100, value: user.last_name }),
+    field("Email (необязательно)", "email", { maxLength: 254, inputMode: "email", value: user.email ?? "" }),
+  ], "Сохранить профиль", (values) => run(async () => {
+    user = await api("/auth/me", { method: "PATCH", body: { ...values, email: values.email.trim() || null } });
+    showIdentity();
+    showProfile();
+  }, "Профиль сохранён."));
+  const remove = button("Удалить аккаунт", () => {
+    if (!confirm("Удалить ваш аккаунт? Это действие нельзя отменить.")) return;
+    run(async () => {
+      await api("/auth/me", { method: "DELETE" });
+      showLogin();
+    }, "Аккаунт удалён.");
+  });
   const changePassword = form([
     password("Текущий пароль", "old_password", false),
     password("Новый пароль (от 12 символов)", "new_password", true),
@@ -203,7 +261,8 @@ function showProfile() {
     node.reset();
     showLogin();
   }, "Пароль изменён. Войдите с новым паролем."));
-  showView("profile", element("h2", "Профиль"), element("h3", "Смена пароля"), changePassword);
+  showView("profile", element("h2", "Профиль"), element("h3", "Редактировать профиль"), update,
+    element("h3", "Смена пароля"), changePassword, remove);
 }
 
 async function showUsers() {
@@ -222,14 +281,15 @@ async function showUsers() {
         showIdentity();
       }
     }, "Пользователь сохранён.", showUsers), person);
-    const actions = [edit];
-    if (person.role !== "admin") {
-      actions.push(button("Удалить", () => {
-        if (!confirm(`Удалить пользователя ${person.login}?`)) return;
-        run(() => api(path, { method: "DELETE" }), "Пользователь удалён.", showUsers);
-      }));
-    }
-    return [userName(person), person.email ?? "—", roles[person.role], details("Изменить", ...actions)];
+    const remove = button("Удалить", () => {
+      if (!confirm(`Удалить пользователя ${person.login}?`)) return;
+      run(async () => {
+        await api(path, { method: "DELETE" });
+        if (person.id === user.id) showLogin();
+        else await showUsers();
+      }, "Пользователь удалён.");
+    });
+    return [userName(person), person.email ?? "—", roles[person.role], details("Изменить", edit, remove)];
   });
 
   showView("users", element("h2", "Пользователи"), details("Создать пользователя", addUser),
@@ -244,16 +304,14 @@ function projectForm(project, users) {
       name: "description", value: project?.description ?? "",
     })),
   ];
-  if (user.role === "admin") {
-    const options = users.filter((person) => person.role !== "user")
-      .map((person) => [person.id, userName(person)]);
-    fields.push(element("label", "Руководитель", select("manager_id", options, project?.manager_id ?? user.id)));
+  if (!editing && user.role === "admin") {
+    fields.push(userPicker("Руководитель", "manager_id",
+      users.filter((person) => person.role !== "user"), { value: user.id }));
   }
   return form(fields, editing ? "Сохранить проект" : "Создать проект", (values) => {
     run(async () => {
       const body = { name: values.name, description: values.description || null };
-      if (user.role === "admin") body.manager_id = id(values.manager_id);
-      else if (!editing) body.manager_id = user.id;
+      if (!editing) body.manager_id = user.role === "admin" ? id(values.manager_id) : user.id;
       const saved = await api(editing ? `/projects/${project.id}` : "/projects", {
         method: editing ? "PATCH" : "POST", body,
       });
@@ -262,30 +320,43 @@ function projectForm(project, users) {
   });
 }
 
-function projectMembers(project, members, users, nameOf) {
+function transferProject(project, users) {
+  const managers = users.filter((person) => person.role === "manager" && person.id !== project.manager_id);
+  if (!managers.length) return details("Передача проекта", element("p", "Других руководителей пока нет."));
+  const picker = userPicker("Новый руководитель", "manager_id", managers);
+  return details("Передача проекта", form([picker], "Передать проект", (values) => {
+    const manager = managers.find((person) => String(person.id) === values.manager_id);
+    if (!manager || !confirm(`Передать проект «${project.name}» пользователю ${userName(manager)}?`)) return;
+    run(() => api(`/projects/${project.id}`, { method: "PATCH", body: { manager_id: manager.id } }),
+      "Проект передан.", () => showProjects(project.id));
+  }));
+}
+
+function projectMembers(project, members, users, manage) {
   const path = `/projects/${project.id}/members`;
   const available = users.filter((person) => !members.some((member) => member.user_id === person.id));
   const refresh = () => showProjects(project.id);
-  const add = form([
-    user.role === "admin"
-      ? element("label", "Пользователь", select("user_id", available.map((person) => [person.id, userName(person)])))
-      : field("ID пользователя (из его профиля)", "user_id", { inputMode: "numeric", required: true, maxLength: 19 }),
-  ], "Добавить участника", (values) => run(
-    () => api(path, { method: "POST", body: { user_id: id(values.user_id.trim()) } }),
-    "Участник добавлен.", refresh,
-  ));
-  const rows = members.map(({ user_id }) => {
-    const action = user_id === project.manager_id ? "Руководитель" : button("Исключить", () => {
-      if (!confirm(`Исключить участника ${nameOf(user_id)} из проекта?`)) return;
-      run(() => api(`${path}/${user_id}`, { method: "DELETE" }), "Участник исключён.", refresh);
-    });
-    return [nameOf(user_id), action];
+  const rows = members.map(({ user_id, user: person }) => {
+    let action = user_id === project.manager_id ? "Руководит проектом" : "—";
+    if (manage && user_id !== project.manager_id) {
+      action = button("Исключить", () => {
+        if (!confirm(`Исключить ${userName(person)} из проекта?`)) return;
+        run(() => api(`${path}/${user_id}`, { method: "DELETE" }), "Участник исключён.", refresh);
+      });
+    }
+    return [userName(person), roles[person.role], action];
   });
-  return [
-    element("h3", "Участники"),
-    user.role === "admin" && !available.length ? element("p", "Все пользователи уже в проекте.") : add,
-    table(["Участник", "Действия"], rows, "Участников пока нет."),
-  ];
+  const content = [element("h3", "Участники")];
+  if (manage) {
+    content.push(available.length ? form([
+      userPicker("Пользователь", "user_id", available, { filterRole: true }),
+    ], "Добавить участника", (values) => run(
+      () => api(path, { method: "POST", body: { user_id: id(values.user_id) } }),
+      "Участник добавлен.", refresh,
+    )) : element("p", "Все пользователи уже в проекте."));
+  }
+  content.push(table(["Участник", "Роль", "Действия"], rows, "Участников пока нет."));
+  return content;
 }
 
 function localDateTime(value) {
@@ -301,7 +372,7 @@ function taskForm(project, task, assignees) {
     element("label", "Описание", Object.assign(element("textarea"), {
       name: "description", value: task?.description ?? "",
     })),
-    element("label", "Исполнитель", select("assigned_to_id", assignees, task?.assigned_to_id)),
+    userPicker("Исполнитель", "assigned_to_id", assignees, { value: task?.assigned_to_id, empty: "Без исполнителя" }),
     element("label", "Статус", select("status", Object.entries(statuses), task?.status ?? "todo")),
     element("label", "Приоритет", select("priority", Object.entries(priorities), task?.priority ?? "medium")),
     field("Дедлайн (местное время)", "deadline", { type: "datetime-local", value: deadline }),
@@ -323,7 +394,14 @@ function taskForm(project, task, assignees) {
 
 function projectTasks(project, tasks, manage, members, nameOf) {
   const refresh = () => showProjects(project.id);
-  const assignees = [["", "Без исполнителя"], ...members.map(({ user_id }) => [user_id, nameOf(user_id)])];
+  const assignees = members.map(({ user: person }) => person);
+  if (taskFilters.projectId !== project.id) taskFilters = { projectId: project.id };
+  const filterStatus = select("filter_status", [["", "Все статусы"], ...Object.entries(statuses)], taskFilters.status);
+  const filterPriority = select("filter_priority", [["", "Все приоритеты"], ...Object.entries(priorities)], taskFilters.priority);
+  const filterAssignee = select("filter_assignee", [
+    ["", "Все исполнители"], ["none", "Без исполнителя"], ...assignees.map((person) => [person.id, userName(person)]),
+  ], taskFilters.assignee);
+  if (filterAssignee.selectedIndex < 0) filterAssignee.value = "";
   const rows = tasks.map((task) => {
     const path = `/tasks/${task.id}`;
     let actions = "—";
@@ -333,12 +411,14 @@ function projectTasks(project, tasks, manage, members, nameOf) {
         run(() => api(path, { method: "DELETE" }), "Задача удалена.", refresh);
       });
       actions = details("Редактировать задачу", taskForm(project, task, assignees), remove);
-    } else if (task.assigned_to_id === user.id) {
-      actions = form([
+    }
+    if (manage || task.assigned_to_id === user.id) {
+      const quickStatus = form([
         element("label", "Статус", select("status", Object.entries(statuses), task.status)),
       ], "Сохранить статус", (body) => run(
         () => api(path, { method: "PATCH", body }), "Статус сохранён.", refresh,
       ));
+      actions = manage ? element("div", quickStatus, actions) : quickStatus;
     }
     return [element("div", element("strong", task.title), task.description ? description(task.description) : ""),
       nameOf(task.assigned_to_id), statuses[task.status], priorities[task.priority],
@@ -346,14 +426,31 @@ function projectTasks(project, tasks, manage, members, nameOf) {
   });
   const content = [element("h3", "Задачи")];
   if (manage) content.push(details("Новая задача", taskForm(project, null, assignees)));
-  content.push(table(["Задача", "Исполнитель", "Статус", "Приоритет", "Дедлайн", "Действия"],
-    rows, "В проекте пока нет задач."));
+  const filters = element("div",
+    element("label", "Статус", filterStatus), element("label", "Приоритет", filterPriority),
+    element("label", "Исполнитель", filterAssignee));
+  filters.className = "filters";
+  const list = element("div");
+  function renderTasks() {
+    taskFilters = { projectId: project.id, status: filterStatus.value, priority: filterPriority.value, assignee: filterAssignee.value };
+    const filtered = rows.filter((_, index) => {
+      const task = tasks[index];
+      return (!taskFilters.status || task.status === taskFilters.status) &&
+        (!taskFilters.priority || task.priority === taskFilters.priority) &&
+        (!taskFilters.assignee || String(task.assigned_to_id ?? "none") === taskFilters.assignee);
+    });
+    list.replaceChildren(table(["Задача", "Исполнитель", "Статус", "Приоритет", "Дедлайн", "Действия"],
+      filtered, tasks.length ? "Нет задач, подходящих под фильтры." : "В проекте пока нет задач."));
+  }
+  filters.addEventListener("change", renderTasks);
+  renderTasks();
+  content.push(filters, list);
   return content;
 }
 
 async function showProjects(projectId) {
   const [projects, users] = await Promise.all([
-    api("/projects"), user.role === "admin" ? api("/users") : [],
+    api("/projects"), user.role === "admin" || user.role === "manager" ? api("/users/directory") : [],
   ]);
   const project = projects.find(({ id }) => id === projectId) ?? projects[0];
   const content = [element("h2", "Проекты")];
@@ -368,18 +465,19 @@ async function showProjects(projectId) {
   const manage = user.role === "admin" || (user.role === "manager" && project.manager_id === user.id);
   const [tasks, members] = await Promise.all([
     api(`/tasks?project_id=${project.id}`),
-    manage ? api(`/projects/${project.id}/members`) : [],
+    api(`/projects/${project.id}/members`),
   ]);
 
-  const picker = select("project", projects.map(({ id, name }) => [id, `${name} (ID ${id})`]), project.id);
+  const picker = select("project", projects.map(({ id, name }) => [id, name]), project.id);
   picker.addEventListener("change", () => {
     const selected = id(picker.value);
     run(() => showProjects(selected));
   });
+  const memberById = new Map(members.map(({ user_id, user: person }) => [user_id, person]));
   const nameOf = (id) => {
-    if (id === null) return "—";
-    const person = id === user.id ? user : users.find((person) => person.id === id);
-    return person ? userName(person) : `ID ${id}`;
+    if (id === null) return "Без исполнителя";
+    const person = memberById.get(id);
+    return person ? userName(person) : "Недоступен";
   };
   content.push(element("label", "Проект ", picker), element("h3", project.name),
     element("p", `Руководитель: ${nameOf(project.manager_id)}`), description(project.description));
@@ -389,8 +487,9 @@ async function showProjects(projectId) {
       run(() => api(`/projects/${project.id}`, { method: "DELETE" }), "Проект удалён.", showProjects);
     });
     content.push(details("Редактировать проект", projectForm(project, users), remove),
-      ...projectMembers(project, members, users, nameOf));
+      transferProject(project, users));
   }
+  content.push(...projectMembers(project, members, users, manage));
   content.push(...projectTasks(project, tasks, manage, members, nameOf));
   showView("projects", ...content);
 }

@@ -2,7 +2,7 @@ from collections.abc import Sequence
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from backend.api.auth import CurrentUser
 from backend.api.dependencies import DbSession, PathId, apply_changes, get_or_404
@@ -42,11 +42,15 @@ def project_for_access(
     return project
 
 
-def validate_manager(session: Session, manager_id: int) -> None:
+def validate_manager(
+    session: Session, manager_id: int, *, transfer: bool = False
+) -> None:
     # Coordinate with role changes while checking who may lead a project.
     manager = get_or_404(
         session, User, manager_id, "Project manager not found.", lock=True
     )
+    if transfer and manager.role != "manager":
+        raise HTTPException(422, "The new project manager must have the manager role.")
     if manager.role not in {"admin", "manager"}:
         raise HTTPException(
             422, "The project manager must have a manager or admin role."
@@ -90,11 +94,7 @@ def update_project(
 ) -> Project:
     project = project_for_access(session, actor, project_id, manage=True, lock=True)
     if "manager_id" in body and body["manager_id"] != project.manager_id:
-        if actor.role != "admin":
-            raise HTTPException(
-                403, "Only an administrator can reassign the project manager."
-            )
-        validate_manager(session, body["manager_id"])
+        validate_manager(session, body["manager_id"], transfer=True)
     apply_changes(project, body)
     session.commit()
     return project
@@ -111,9 +111,10 @@ def delete_project(project_id: PathId, session: DbSession, actor: CurrentUser) -
 def list_members(
     project_id: PathId, session: DbSession, actor: CurrentUser
 ) -> Sequence[ProjectMember]:
-    project_for_access(session, actor, project_id, manage=True)
+    project_for_access(session, actor, project_id)
     query = (
         select(ProjectMember)
+        .options(joinedload(ProjectMember.user))
         .where(ProjectMember.project_id == project_id)
         .order_by(ProjectMember.user_id)
     )
@@ -125,8 +126,8 @@ def add_member(
     project_id: PathId, body: MemberCreate, session: DbSession, actor: CurrentUser
 ) -> ProjectMember:
     project_for_access(session, actor, project_id, manage=True, lock=True)
-    get_or_404(session, User, body.user_id, "User not found.")
-    member = ProjectMember(project_id=project_id, user_id=body.user_id)
+    user = get_or_404(session, User, body.user_id, "User not found.")
+    member = ProjectMember(project_id=project_id, user=user)
     session.add(member)
     session.commit()
     return member

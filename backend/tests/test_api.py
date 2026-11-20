@@ -233,12 +233,6 @@ def test_admin_can_reassign_project_manager(client, sign_in, admin):
     path = f"/projects/{project.json()['id']}"
 
     first_headers = sign_in("first", PASSWORD)
-    assert (
-        client.patch(
-            path, json={"manager_id": second}, headers=first_headers
-        ).status_code
-        == 403
-    )
     response = client.patch(path, json={"manager_id": second}, headers=admin)
     assert response.status_code == 200
     assert response.json()["manager_id"] == second
@@ -260,3 +254,215 @@ def test_browser_entry_points_and_swagger(client):
     assert "Swagger UI" in client.get("/docs").text
     schema = client.get("/openapi.json").json()
     assert schema["components"]["securitySchemes"]["HTTPBearer"]["scheme"] == "bearer"
+
+
+def test_directory_and_member_visibility(client, sign_in, admin):
+    lead_id = register(client, "lead")
+    assert (
+        client.patch(
+            f"/users/{lead_id}", json={"role": "manager"}, headers=admin
+        ).status_code
+        == 200
+    )
+    user = client.post(
+        "/auth/register",
+        json={
+            **account("ivan"),
+            "first_name": "Иван",
+            "last_name": "Петров",
+            "email": "ivan@example.test",
+        },
+    ).json()
+    lead = sign_in("lead", PASSWORD)
+    member = sign_in("ivan", PASSWORD)
+    assert client.get("/users/directory", headers=member).status_code == 403
+    assert client.get("/users", headers=lead).status_code == 403
+    expected = {key: value for key, value in user.items() if key != "email"}
+    for query in ("Иван", "петров", "IVAN", "Петров Иван", "Иван ivan"):
+        assert client.get(
+            "/users/directory", params={"q": query, "role": "user"}, headers=lead
+        ).json() == [expected]
+    assert (
+        client.get(
+            "/users/directory", params={"q": "ivan", "role": "manager"}, headers=lead
+        ).json()
+        == []
+    )
+    assert client.get("/users/directory", params={"q": "%"}, headers=lead).json() == []
+    assert (
+        client.get("/users/directory", params={"q": "\x00"}, headers=lead).status_code
+        == 422
+    )
+
+    project_id = client.post(
+        "/projects", json={"name": "Team", "manager_id": lead_id}, headers=lead
+    ).json()["id"]
+    path = f"/projects/{project_id}/members"
+    assert client.get(path, headers=member).status_code == 404
+    response = client.post(path, json={"user_id": user["id"]}, headers=lead)
+    assert response.status_code == 201
+    assert response.json()["user"] == expected
+    assert [
+        row["user"]
+        for row in client.get(path, headers=member).json()
+        if row["user_id"] == user["id"]
+    ] == [expected]
+    assert client.delete(f"{path}/{lead_id}", headers=member).status_code == 403
+    assert client.delete(f"{path}/{user['id']}", headers=lead).status_code == 204
+    assert client.get(path, headers=member).status_code == 404
+
+
+def test_profile_and_account_deletion(client, sign_in, admin):
+    user_id = register(client, "ivan")
+    headers = sign_in("ivan", PASSWORD)
+    profile = {
+        "first_name": "Иван",
+        "last_name": "Петров",
+        "email": "ivan@example.test",
+    }
+    response = client.patch("/auth/me", json=profile, headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {
+        **profile,
+        "id": user_id,
+        "login": "ivan",
+        "role": "user",
+    }
+    assert (
+        client.patch("/auth/me", json={"role": "admin"}, headers=headers).status_code
+        == 422
+    )
+    assert (
+        client.patch("/auth/me", json={"login": "other"}, headers=headers).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            "/auth/me", json={"email": "IVAN@example.test"}, headers=admin
+        ).status_code
+        == 409
+    )
+    assert (
+        client.patch("/auth/me", json={"email": None}, headers=headers).json()["email"]
+        is None
+    )
+    assert (
+        client.patch(
+            "/auth/me", json={"first_name": "   "}, headers=headers
+        ).status_code
+        == 422
+    )
+    assert client.delete("/auth/me", headers=admin).status_code == 403
+
+    admin_id = client.get("/auth/me", headers=admin).json()["id"]
+    project_id = client.post(
+        "/projects", json={"name": "Team", "manager_id": admin_id}, headers=admin
+    ).json()["id"]
+    assert (
+        client.post(
+            f"/projects/{project_id}/members", json={"user_id": user_id}, headers=admin
+        ).status_code
+        == 201
+    )
+    task_id = client.post(
+        "/tasks",
+        json={"project_id": project_id, "title": "Keep", "assigned_to_id": user_id},
+        headers=admin,
+    ).json()["id"]
+    assert client.delete("/auth/me", headers=headers).status_code == 204
+    assert client.get("/auth/me", headers=headers).status_code == 401
+    assert client.get(f"/users/{user_id}", headers=admin).status_code == 404
+    assert (
+        client.get(f"/tasks/{task_id}", headers=admin).json()["assigned_to_id"] is None
+    )
+
+
+def test_other_admin_can_be_deleted(client, sign_in, admin, database):
+    from sqlalchemy import update
+
+    other_id = register(client, "backup")
+    with database.begin() as connection:
+        connection.execute(update(User).where(User.id == other_id).values(role="admin"))
+    other = sign_in("backup", PASSWORD)
+    assert client.delete(f"/users/{other_id}", headers=admin).status_code == 204
+    assert client.get("/auth/me", headers=other).status_code == 401
+    assert client.delete("/auth/me", headers=admin).status_code == 403
+
+
+def test_manager_transfer_keeps_data_and_allows_account_deletion(
+    client, sign_in, admin
+):
+    first, second, unrelated, member = [
+        register(client, name) for name in ("first", "second", "other", "member")
+    ]
+    for manager in (first, second, unrelated):
+        assert (
+            client.patch(
+                f"/users/{manager}", json={"role": "manager"}, headers=admin
+            ).status_code
+            == 200
+        )
+    lead, successor, outsider, participant = [
+        sign_in(name, PASSWORD) for name in ("first", "second", "other", "member")
+    ]
+    project = client.post(
+        "/projects",
+        json={"name": "Team", "description": "Keep", "manager_id": first},
+        headers=lead,
+    ).json()
+    path = f"/projects/{project['id']}"
+    members = f"{path}/members"
+    assert (
+        client.post(members, json={"user_id": member}, headers=lead).status_code == 201
+    )
+    task = client.post(
+        "/tasks",
+        json={
+            "project_id": project["id"],
+            "title": "Keep",
+            "assigned_to_id": member,
+            "deadline": "2027-01-01T00:00:00Z",
+        },
+        headers=lead,
+    ).json()
+    task_path = f"/tasks/{task['id']}"
+    task = client.get(task_path, headers=lead).json()
+    for headers in (admin, lead):
+        deletion = client.delete(
+            f"/users/{first}" if headers == admin else "/auth/me", headers=headers
+        )
+        assert deletion.status_code == 409
+        assert "Reassign" in deletion.json()["detail"]
+
+    assert (
+        client.patch(path, json={"manager_id": member}, headers=lead).status_code == 422
+    )
+    assert (
+        client.patch(path, json={"manager_id": second}, headers=participant).status_code
+        == 403
+    )
+    assert (
+        client.patch(path, json={"manager_id": second}, headers=outsider).status_code
+        == 404
+    )
+    result = client.patch(path, json={"manager_id": second}, headers=lead)
+    assert result.status_code == 200
+    assert result.json() == {**project, "manager_id": second}
+    assert {row["user_id"] for row in client.get(members, headers=lead).json()} == {
+        first,
+        second,
+        member,
+    }
+    assert client.get(task_path, headers=successor).json() == task
+    assert client.patch(path, json={"name": "Denied"}, headers=lead).status_code == 403
+    assert (
+        client.patch(
+            task_path, json={"priority": "high"}, headers=successor
+        ).status_code
+        == 200
+    )
+    assert client.get("/auth/me", headers=lead).json()["role"] == "manager"
+    assert client.delete(f"/users/{first}", headers=admin).status_code == 204
+    assert client.get("/auth/me", headers=lead).status_code == 401
+    assert client.get(path, headers=successor).json()["manager_id"] == second
+    assert client.get(task_path, headers=successor).json()["assigned_to_id"] == member

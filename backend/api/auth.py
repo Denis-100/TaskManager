@@ -6,12 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func, select
 
-from backend.api.dependencies import DbSession
+from backend.api.dependencies import DbSession, apply_changes, delete_account
 from backend.api.schemas import (
     MAX_ID,
     AccessToken,
     Credentials,
     PasswordChange,
+    ProfileUpdate,
     UserCreate,
     UserRead,
 )
@@ -101,6 +102,18 @@ def login(
 @router.get("/me", response_model=UserRead)
 def read_me(user: CurrentUser) -> User:
     return user
+
+
+@router.patch("/me", response_model=UserRead)
+def update_me(body: ProfileUpdate, user: CurrentUser, session: DbSession) -> User:
+    apply_changes(user, body)
+    session.commit()
+    return user
+
+
+@router.delete("/me", status_code=204)
+def delete_me(user: CurrentUser, session: DbSession) -> None:
+    delete_account(session, user, user.id)
 
 
 @router.post("/change-password", status_code=204)

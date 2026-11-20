@@ -64,3 +64,10 @@ td form, td details { margin: .35rem 0; }
 td form { min-width: 14rem; }
 .description { white-space: pre-wrap; overflow-wrap: anywhere; }
 p, td { overflow-wrap: anywhere; }
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}

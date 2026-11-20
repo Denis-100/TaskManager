@@ -35,10 +35,14 @@ Login = Annotated[
     Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)
 ]
 PersonName = Annotated[
-    Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+    AfterValidator(validate_text),
 ]
 Email = Annotated[
-    Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=254)
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=254),
+    AfterValidator(validate_text),
 ]
 Title = Annotated[
     Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
@@ -108,13 +112,23 @@ class UserUpdate(TypedDict, total=False):
     role: Literal["manager", "user"]
 
 
-class UserRead(ReadModel):
+@with_config(ConfigDict(extra="forbid"))
+class ProfileUpdate(TypedDict, total=False):
+    first_name: PersonName
+    last_name: PersonName
+    email: Email | None
+
+
+class PublicUser(ReadModel):
     id: int
     login: str
     first_name: str
     last_name: str
-    email: str | None
     role: Role
+
+
+class UserRead(PublicUser):
+    email: str | None
 
 
 class ProjectCreate(RequestBody):
@@ -146,6 +160,7 @@ class MemberRead(ReadModel):
     project_id: int
     user_id: int
     joined_at: datetime
+    user: PublicUser
 
 
 class TaskCreate(RequestBody):
