@@ -1,0 +1,44 @@
+import json
+from pathlib import Path
+from secrets import token_urlsafe
+
+from sqlalchemy.engine import URL
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG_FILE = ROOT / "config.local.json"
+
+
+def load_config() -> dict:
+    path = CONFIG_FILE if CONFIG_FILE.exists() else ROOT / "config.example.json"
+    try:
+        config = json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError:
+        raise ValueError("Исправьте формат JSON в config.local.json.") from None
+    if not isinstance(config, dict):
+        raise TypeError("Настройки в config.local.json должны быть объектом JSON.")
+
+    secret = config.get("jwt_secret")
+    if secret in (None, ""):
+        config["jwt_secret"] = token_urlsafe(32)
+        CONFIG_FILE.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    elif not isinstance(secret, str) or len(secret.encode()) < 32:
+        raise ValueError(
+            "Очистите jwt_secret в config.local.json для генерации нового ключа."
+        )
+    return config
+
+
+def database_url(config: dict, *, test: bool = False) -> URL:
+    name = config.get("test_database" if test else "database")
+    if test and (not name or name == config.get("database")):
+        raise ValueError("Укажите отдельную базу в test_database в config.local.json.")
+    if not isinstance(config.get("password"), str) or not config["password"]:
+        raise ValueError("Укажите пароль PostgreSQL в config.local.json.")
+    return URL.create(
+        "postgresql+psycopg",
+        username=config["user"],
+        password=config["password"],
+        host=config["host"],
+        port=config["port"],
+        database=name,
+    )

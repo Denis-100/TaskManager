@@ -1,0 +1,9 @@
+{
+  "host": "127.0.0.1",
+  "port": 5432,
+  "user": "taskmanager",
+  "password": "",
+  "database": "taskmanager",
+  "test_database": "taskmanager_test",
+  "jwt_secret": ""
+}

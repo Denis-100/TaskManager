@@ -2,13 +2,9 @@ from collections.abc import Sequence
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from backend.api.access import (
-    project_for_access,
-    validate_project_manager,
-    visible_project_ids,
-)
-from backend.api.authentication import CurrentUser
+from backend.api.auth import CurrentUser
 from backend.api.dependencies import DbSession, PathId, apply_changes, get_or_404
 from backend.api.schemas import (
     MemberCreate,
@@ -22,6 +18,41 @@ from backend.db.models import Project, ProjectMember, User
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
 
+def can_manage_project(user: User, project: Project) -> bool:
+    return user.role == "admin" or (
+        user.role == "manager" and project.manager_id == user.id
+    )
+
+
+def project_for_access(
+    session: Session,
+    actor: User,
+    project_id: int,
+    *,
+    manage: bool = False,
+    lock: bool = False,
+) -> Project:
+    project = get_or_404(session, Project, project_id, "Project not found.", lock=lock)
+    if can_manage_project(actor, project):
+        return project
+    if session.get(ProjectMember, (project_id, actor.id)) is None:
+        raise HTTPException(404, "Project not found.")
+    if manage:
+        raise HTTPException(403, "Project management access required.")
+    return project
+
+
+def validate_manager(session: Session, manager_id: int) -> None:
+    # Coordinate with role changes while checking who may lead a project.
+    manager = get_or_404(
+        session, User, manager_id, "Project manager not found.", lock=True
+    )
+    if manager.role not in {"admin", "manager"}:
+        raise HTTPException(
+            422, "The project manager must have a manager or admin role."
+        )
+
+
 @router.post("", response_model=ProjectRead, status_code=201)
 def create_project(
     body: ProjectCreate, session: DbSession, actor: CurrentUser
@@ -30,7 +61,7 @@ def create_project(
         actor.role != "manager" or body.manager_id != actor.id
     ):
         raise HTTPException(403, "Managers can only create projects they lead.")
-    validate_project_manager(session, body.manager_id)
+    validate_manager(session, body.manager_id)
     project = Project(**body.model_dump())
     session.add(project)
     session.commit()
@@ -39,7 +70,12 @@ def create_project(
 
 @router.get("", response_model=list[ProjectRead])
 def list_projects(session: DbSession, actor: CurrentUser) -> Sequence[Project]:
-    query = select(Project).where(Project.id.in_(visible_project_ids(actor)))
+    query = select(Project)
+    if actor.role != "admin":
+        memberships = select(ProjectMember.project_id).where(
+            ProjectMember.user_id == actor.id
+        )
+        query = query.where(Project.id.in_(memberships))
     return session.scalars(query.order_by(Project.id)).all()
 
 
@@ -58,7 +94,7 @@ def update_project(
             raise HTTPException(
                 403, "Only an administrator can reassign the project manager."
             )
-        validate_project_manager(session, body["manager_id"])
+        validate_manager(session, body["manager_id"])
     apply_changes(project, body)
     session.commit()
     return project
@@ -100,14 +136,11 @@ def add_member(
 def remove_member(
     project_id: PathId, user_id: PathId, session: DbSession, actor: CurrentUser
 ) -> None:
-    project_for_access(session, actor, project_id, manage=True, lock=True)
-    get_or_404(session, User, user_id, "User not found.")
+    project = project_for_access(session, actor, project_id, manage=True, lock=True)
+    if user_id == project.manager_id:
+        raise HTTPException(409, "The project manager must remain a member.")
     member = get_or_404(
-        session,
-        ProjectMember,
-        (project_id, user_id),
-        "Project member not found.",
-        for_update=True,
+        session, ProjectMember, (project_id, user_id), "Project member not found."
     )
     session.delete(member)
     session.commit()

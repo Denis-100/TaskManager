@@ -1,6 +1,7 @@
 from alembic import context
+from sqlalchemy import create_engine
 
-from backend.db.connection import create_db_engine
+from backend.config import database_url, load_config
 from backend.db.models import Base
 
 config = context.config
@@ -26,7 +27,7 @@ else:
     if connection is not None:
         run_migrations(connection)
     else:
-        engine = create_db_engine()
+        engine = create_engine(database_url(load_config()), hide_parameters=True)
         try:
             with engine.connect() as connection:
                 run_migrations(connection)

@@ -14,7 +14,7 @@ h1 { margin-top: 0; }
 header { border-bottom: 1px solid #cbd1d9; padding-bottom: 1rem; }
 [hidden] { display: none !important; }
 
-nav, .actions {
+nav {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -62,6 +62,5 @@ table { width: 100%; border-collapse: collapse; background: white; }
 th, td { padding: .55rem; border-bottom: 1px solid #d5dbe2; text-align: left; vertical-align: top; }
 td form, td details { margin: .35rem 0; }
 td form { min-width: 14rem; }
-td .actions > form { display: flex; flex-wrap: wrap; align-items: end; min-width: 0; }
 .description { white-space: pre-wrap; overflow-wrap: anywhere; }
 p, td { overflow-wrap: anywhere; }

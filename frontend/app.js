@@ -26,39 +26,27 @@ function showLogin() {
 }
 
 async function api(path, { method = "GET", body, authenticated = true } = {}) {
-  const headers = { Accept: "application/json" };
+  const headers = {};
   const token = authenticated && sessionStorage.getItem(tokenKey);
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const requestBody = JSON.stringify(body, (_, value) => {
-    if (typeof value !== "bigint") return value;
-    if (!JSON.rawJSON) throw new Error("Для работы с этим ID обновите браузер.");
-    return JSON.rawJSON(String(value));
-  });
 
-  let response;
-  try {
-    response = await fetch(path, { method, headers, body: requestBody, signal: AbortSignal.timeout(15000) });
-  } catch {
-    throw new Error("Сервер недоступен. Проверьте соединение и повторите действие.");
-  }
+  // Preserve PostgreSQL bigint IDs beyond JavaScript's safe integer range.
+  const requestBody = JSON.stringify(body, (_, value) =>
+    typeof value === "bigint" ? JSON.rawJSON(String(value)) : value);
+  const response = await fetch(path, { method, headers, body: requestBody })
+    .catch(() => { throw new Error("Сервер недоступен. Повторите действие."); });
+
   if (response.status === 401 && authenticated) {
     showLogin();
-    throw new Error("Сессия истекла или стала недействительной. Войдите снова.");
+    throw new Error("Сессия истекла. Войдите снова.");
   }
   if (response.status === 204) return;
 
-  if (!response.headers.get("content-type")?.includes("application/json")) {
-    throw new Error(response.ok ? "Сервер вернул неожиданный ответ." : `Ошибка HTTP ${response.status}.`);
-  }
-  const data = JSON.parse(await response.text(), (_, value, context) => {
-    // PostgreSQL bigint can exceed the range of exact JavaScript numbers.
-    if (typeof value === "number" && Number.isInteger(value) && !Number.isSafeInteger(value)) {
-      if (!context?.source) throw new Error("Для работы с этим ID обновите браузер.");
-      return BigInt(context.source);
-    }
-    return value;
-  });
+  const data = response.headers.get("content-type")?.includes("application/json")
+    ? JSON.parse(await response.text(), (_, value, context) =>
+      Number.isInteger(value) && !Number.isSafeInteger(value) ? BigInt(context.source) : value)
+    : null;
   if (!response.ok) {
     const detail = data?.detail;
     const explanation = Array.isArray(detail)
@@ -66,6 +54,7 @@ async function api(path, { method = "GET", body, authenticated = true } = {}) {
       : detail;
     throw new Error(explanation || `Ошибка HTTP ${response.status}.`);
   }
+  if (data === null) throw new Error("Сервер вернул неожиданный ответ.");
   return data;
 }
 
@@ -78,13 +67,7 @@ async function run(action, success = "", refresh) {
   try {
     message("Загрузка…");
     await action();
-    if (refresh) {
-      try {
-        await refresh();
-      } catch (error) {
-        throw new Error(`${success} Не удалось обновить страницу. ${error.message}`);
-      }
-    }
+    if (refresh) await refresh();
     message(success);
   } catch (error) {
     message(error.message, true);
@@ -172,14 +155,21 @@ function password(label, name, isNew) {
   });
 }
 
-function userForm(label, action) {
-  return form([
-    field("Имя", "first_name", { required: true, maxLength: 100, autocomplete: "given-name" }),
-    field("Фамилия", "last_name", { required: true, maxLength: 100, autocomplete: "family-name" }),
-    field("Логин", "login", { required: true, maxLength: 50, autocomplete: "username" }),
-    field("Email (необязательно)", "email", { maxLength: 254, inputMode: "email", autocomplete: "email" }),
-    password("Пароль (от 12 символов)", "password", true),
-  ], label, (values, node) => action({ ...values, email: values.email.trim() || null }, node));
+function userForm(label, action, person) {
+  const fields = [
+    field("Имя", "first_name", { required: true, maxLength: 100, value: person?.first_name ?? "" }),
+    field("Фамилия", "last_name", { required: true, maxLength: 100, value: person?.last_name ?? "" }),
+    field("Логин", "login", { required: true, maxLength: 50, value: person?.login ?? "" }),
+    field("Email (необязательно)", "email", { maxLength: 254, inputMode: "email", value: person?.email ?? "" }),
+  ];
+  if (!person) {
+    fields.push(password("Пароль (от 12 символов)", "password", true));
+  } else if (person.role !== "admin") {
+    fields.push(element("label", "Роль", select("role", [
+      ["user", roles.user], ["manager", roles.manager],
+    ], person.role)));
+  }
+  return form(fields, label, (values, node) => action({ ...values, email: values.email.trim() || null }, node));
 }
 
 function showView(name, ...content) {
@@ -190,9 +180,13 @@ function showView(name, ...content) {
   }
 }
 
+function showIdentity() {
+  $("#identity").textContent = `${userName(user)} · ${roles[user.role]}`;
+}
+
 async function startSession() {
   user = await api("/auth/me");
-  $("#identity").textContent = `${userName(user)} · ${roles[user.role]}`;
+  showIdentity();
   $('[data-view="users"]').hidden = user.role !== "admin";
   $("#auth").hidden = true;
   $("#session").hidden = false;
@@ -220,22 +214,22 @@ async function showUsers() {
   }, "Пользователь создан.", showUsers));
 
   const rows = users.map((person) => {
-    const ownAccount = person.id === user.id;
-    const role = ownAccount ? roles[person.role] : form([
-      element("label", "Роль", select("role", Object.entries(roles), person.role)),
-    ], "Сохранить роль", (body) => run(
-      () => api(`/users/${person.id}`, { method: "PATCH", body }),
-      "Роль сохранена.", showUsers,
-    ));
-
-    const remove = button("Удалить", () => {
-      if (!confirm(`Удалить пользователя ${person.login}?`)) return;
-      run(async () => {
-        await api(`/users/${person.id}`, { method: "DELETE" });
-        if (ownAccount) showLogin();
-      }, "Пользователь удалён.", ownAccount ? undefined : showUsers);
-    });
-    return [userName(person), person.email ?? "—", role, remove];
+    const path = `/users/${person.id}`;
+    const edit = userForm("Сохранить", (body) => run(async () => {
+      const updated = await api(path, { method: "PATCH", body });
+      if (updated.id === user.id) {
+        user = updated;
+        showIdentity();
+      }
+    }, "Пользователь сохранён.", showUsers), person);
+    const actions = [edit];
+    if (person.role !== "admin") {
+      actions.push(button("Удалить", () => {
+        if (!confirm(`Удалить пользователя ${person.login}?`)) return;
+        run(() => api(path, { method: "DELETE" }), "Пользователь удалён.", showUsers);
+      }));
+    }
+    return [userName(person), person.email ?? "—", roles[person.role], details("Изменить", ...actions)];
   });
 
   showView("users", element("h2", "Пользователи"), details("Создать пользователя", addUser),
@@ -256,7 +250,6 @@ function projectForm(project, users) {
     fields.push(element("label", "Руководитель", select("manager_id", options, project?.manager_id ?? user.id)));
   }
   return form(fields, editing ? "Сохранить проект" : "Создать проект", (values) => {
-    let savedId;
     run(async () => {
       const body = { name: values.name, description: values.description || null };
       if (user.role === "admin") body.manager_id = id(values.manager_id);
@@ -264,8 +257,8 @@ function projectForm(project, users) {
       const saved = await api(editing ? `/projects/${project.id}` : "/projects", {
         method: editing ? "PATCH" : "POST", body,
       });
-      savedId = saved.id;
-    }, editing ? "Проект сохранён." : "Проект создан.", () => showProjects(savedId));
+      await showProjects(saved.id);
+    }, editing ? "Проект сохранён." : "Проект создан.");
   });
 }
 
@@ -321,11 +314,7 @@ function taskForm(project, task, assignees) {
       };
       if (!task) body.project_id = project.id;
       if (values.deadline !== deadline) {
-        const time = values.deadline && new Date(values.deadline);
-        if (time && localDateTime(time) !== values.deadline) {
-          throw new Error("Выберите существующее местное время для дедлайна.");
-        }
-        body.deadline = time ? time.toISOString() : null;
+        body.deadline = values.deadline ? new Date(values.deadline).toISOString() : null;
       }
       await api(task ? `/tasks/${task.id}` : "/tasks", { method: task ? "PATCH" : "POST", body });
     }, task ? "Задача сохранена." : "Задача создана.", () => showProjects(project.id));
@@ -385,7 +374,6 @@ async function showProjects(projectId) {
   const picker = select("project", projects.map(({ id, name }) => [id, `${name} (ID ${id})`]), project.id);
   picker.addEventListener("change", () => {
     const selected = id(picker.value);
-    picker.value = String(project.id);
     run(() => showProjects(selected));
   });
   const nameOf = (id) => {
@@ -396,7 +384,11 @@ async function showProjects(projectId) {
   content.push(element("label", "Проект ", picker), element("h3", project.name),
     element("p", `Руководитель: ${nameOf(project.manager_id)}`), description(project.description));
   if (manage) {
-    content.push(details("Редактировать проект", projectForm(project, users)),
+    const remove = button("Удалить проект", () => {
+      if (!confirm(`Удалить проект «${project.name}» и его задачи?`)) return;
+      run(() => api(`/projects/${project.id}`, { method: "DELETE" }), "Проект удалён.", showProjects);
+    });
+    content.push(details("Редактировать проект", projectForm(project, users), remove),
       ...projectMembers(project, members, users, nameOf));
   }
   content.push(...projectTasks(project, tasks, manage, members, nameOf));

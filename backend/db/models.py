@@ -41,25 +41,6 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), server_default="user")
 
-    @classmethod
-    def for_registration(
-        cls,
-        *,
-        login: str,
-        first_name: str,
-        last_name: str,
-        password_hash: str,
-        email: str | None = None,
-    ) -> User:
-        return cls(
-            login=login,
-            first_name=first_name,
-            last_name=last_name,
-            password_hash=password_hash,
-            email=email,
-            role="user",
-        )
-
 
 Index("uq_users_login_ci", func.lower(User.login), unique=True)
 Index("uq_users_email_ci", func.lower(User.email), unique=True)

@@ -1,19 +1,44 @@
-import os
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import Engine
 
-from sqlalchemy import create_engine
-from sqlalchemy.engine import URL, Engine, make_url
+from backend.config import ROOT
+from backend.db.models import User
+from backend.db.passwords import hash_password
 
 
-def create_db_engine(database_url: str | URL | None = None) -> Engine:
-    if database_url is None:
-        database_url = os.environ.get("DATABASE_URL")
-    if not database_url:
-        raise ValueError("Set DATABASE_URL to a PostgreSQL connection URL.")
+def initialize_database(engine: Engine) -> None:
+    config = Config(str(ROOT / "alembic.ini"))
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")
 
-    url = make_url(database_url)
-    if url.drivername == "postgresql":
-        url = url.set(drivername="postgresql+psycopg")
-    if url.drivername != "postgresql+psycopg":
-        raise ValueError("Use a postgresql or postgresql+psycopg URL.")
+        if connection.scalar(select(User.id).where(User.role == "admin").limit(1)):
+            return
+        if engine.url.host not in ("127.0.0.1", "localhost", "::1"):
+            raise ValueError(
+                "Первого администратора можно создать только в локальной БД."
+            )
 
-    return create_engine(url, pool_pre_ping=True, hide_parameters=True)
+        statement = insert(User).values(
+            login="admin",
+            first_name="System",
+            last_name="Administrator",
+            password_hash=hash_password("admin"),
+            role="admin",
+        )
+        created = connection.scalar(
+            statement.on_conflict_do_nothing(
+                index_elements=[func.lower(User.login)]
+            ).returning(User.id)
+        )
+        if created is None:
+            role = connection.scalar(
+                select(User.role).where(func.lower(User.login) == "admin")
+            )
+            if role != "admin":
+                raise ValueError(
+                    "Логин admin уже занят пользователем без роли администратора."
+                )

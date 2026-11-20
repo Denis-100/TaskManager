@@ -32,24 +32,16 @@ def validate_text(value: str) -> str:
 
 Text = Annotated[str, AfterValidator(validate_text)]
 Login = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=50),
-    AfterValidator(validate_text),
+    Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)
 ]
 PersonName = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
-    AfterValidator(validate_text),
+    Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
 ]
 Email = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=254),
-    AfterValidator(validate_text),
+    Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=254)
 ]
 Title = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
-    AfterValidator(validate_text),
+    Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
 ]
 
 
@@ -113,7 +105,7 @@ class UserUpdate(TypedDict, total=False):
     first_name: PersonName
     last_name: PersonName
     email: Email | None
-    role: Role
+    role: Literal["manager", "user"]
 
 
 class UserRead(ReadModel):
@@ -168,7 +160,6 @@ class TaskCreate(RequestBody):
 
 @with_config(ConfigDict(extra="forbid"))
 class TaskUpdate(TypedDict, total=False):
-    project_id: Id
     title: Title
     description: Text | None
     assigned_to_id: Id | None
