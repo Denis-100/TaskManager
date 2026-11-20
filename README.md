@@ -13,61 +13,50 @@ TaskManager — менеджер задач для командной работ
 
 База запрещает назначать задачу пользователю вне проекта. При удалении участника задача сохраняется, а назначение снимается. Удаление проекта удаляет его задачи и членства. Проверки прав на действия пользователей относятся к будущему API.
 
-## Локальный запуск на Windows
+## Установка на Windows
 
-Понадобятся Windows, PowerShell, Python 3.10+ и PostgreSQL 15+. Для логинов на кириллице выберите локаль PostgreSQL, которая поддерживает преобразование регистра кириллицы.
+Понадобятся Git, Python 3.10+, PostgreSQL 15+ и pgAdmin 4.
 
-### 1. Подготовьте окружение Python
+### 1. Склонируйте репозиторий
 
-Откройте PowerShell в корне репозитория.
+Откройте PowerShell в папке, где хотите хранить проект, и выполните команды.
 
 ```powershell
+git clone https://github.com/Denis-100/TaskManager.git
+cd TaskManager
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### 2. Создайте базу и настройте подключение
+### 2. Создайте базу в pgAdmin
 
-Выполните под администратором PostgreSQL в `psql`. Команда `\password` запросит пароль для роли PostgreSQL `taskmanager`.
+1. Откройте pgAdmin и подключитесь к локальному серверу PostgreSQL под администратором, обычно `postgres`. Если сервер ещё не добавлен, выберите **Servers → Register → Server**. На вкладке **Connection** укажите `localhost`, порт `5432` и учётные данные администратора PostgreSQL.
+2. В дереве сервера щёлкните правой кнопкой по **Login/Group Roles → Create → Login/Group Role**. На вкладке **General** укажите имя `taskmanager`, на вкладке **Definition** задайте пароль, а на вкладке **Privileges** включите **Can login?**. Нажмите **Save**.
+3. Щёлкните правой кнопкой по **Databases → Create → Database**. Введите имя `taskmanager`, в поле **Owner** выберите роль `taskmanager` и нажмите **Save**.
 
-```sql
-CREATE ROLE taskmanager LOGIN;
-\password taskmanager
-CREATE DATABASE taskmanager OWNER taskmanager;
-```
+### 3. Создайте таблицы и администратора приложения
 
-В терминале проекта задайте `DATABASE_URL`. Замените `YOUR_PASSWORD` на заданный пароль роли PostgreSQL. Специальные символы в пароле нужно закодировать для URL. Храните строку подключения с реальным паролем вне Git.
+В PowerShell в папке проекта задайте строку подключения. Замените `YOUR_PASSWORD` на пароль роли PostgreSQL `taskmanager`. Спецсимволы в пароле должны быть закодированы для URL. Пароль храните вне Git.
 
 ```powershell
 $env:DATABASE_URL = 'postgresql+psycopg://taskmanager:YOUR_PASSWORD@localhost:5432/taskmanager'
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m backend.db.init_admin
 ```
 
-### 3. Примените миграции
+Alembic создаст таблицы и ограничения. Последняя команда создаст учётную запись приложения с логином `admin` и запросит пароль от 12 символов. Повторный запуск сохраняет текущий пароль. Пароль администратора приложения и пароль роли PostgreSQL задаются отдельно.
 
-```powershell
-python -m alembic upgrade head
-python -m alembic current
+## Работа с таблицами в pgAdmin
+
+1. В дереве откройте **Databases → taskmanager → Schemas → public → Tables**. Если таблицы не появились, щёлкните по **Tables** правой кнопкой и выберите **Refresh**.
+2. Чтобы открыть данные таблицы, щёлкните по её имени правой кнопкой и выберите **View/Edit Data → All Rows**.
+3. Для SQL-запросов щёлкните правой кнопкой по базе `taskmanager` и выберите **Query Tool**. Выполните запрос кнопкой **Execute**. Например, так можно проверить, что администратор приложения создан.
+
+```sql
+SELECT login, role
+FROM public.users
+ORDER BY login;
 ```
-
-Первая команда создаст таблицы, индексы и ограничения. При следующих запусках она применит только новые миграции. Вторая покажет текущую версию схемы.
-
-### 4. Создайте администратора приложения
-
-```powershell
-python -m backend.db.init_admin
-```
-
-Команда создаёт пользователя приложения с логином `admin` и запрашивает пароль длиной от 12 символов без отображения при вводе. Повторный запуск сохраняет текущий пароль. В локальной демонстрационной базе доступен вариант `python -m backend.db.init_admin --local-demo`. В этом режиме введите `admin` в обоих запросах пароля. Учётную запись можно увидеть запросом `SELECT login, role FROM users;` в базе `taskmanager`.
-
-## Тестирование
-
-```powershell
-python -m pip install -r backend/tests/requirements.txt
-python -m pytest backend/tests
-```
-
-Для интеграционных тестов создайте отдельную базу, например `CREATE DATABASE taskmanager_test OWNER taskmanager;`, и задайте `TEST_DATABASE_URL` через `$env:TEST_DATABASE_URL` в PowerShell, указав `taskmanager_test` в конце URL. Тесты создают и удаляют временные схемы. Без этой переменной запускаются автономные проверки, а тесты PostgreSQL пропускаются.
 
 ## Структура репозитория
 
