@@ -2,9 +2,10 @@ from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select, text
+from sqlalchemy.exc import OperationalError
 
-from backend.api.auth import AdminUser, CurrentUser, register_user
+from backend.api.auth import AdminUser, CurrentUser, register_user, unauthorized
 from backend.api.dependencies import (
     DbSession,
     PathId,
@@ -12,8 +13,18 @@ from backend.api.dependencies import (
     delete_account,
     get_or_404,
 )
-from backend.api.schemas import PublicUser, Role, Text, UserCreate, UserRead, UserUpdate
+from backend.api.schemas import (
+    Password,
+    PublicUser,
+    RequestBody,
+    Role,
+    Text,
+    UserCreate,
+    UserRead,
+    UserUpdate,
+)
 from backend.db.models import Project, User
+from backend.db.passwords import verify_password
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -52,6 +63,39 @@ def user_directory(
     return session.scalars(
         users.order_by(User.last_name, User.first_name, User.id)
     ).all()
+
+
+class ClearDatabase(RequestBody):
+    password: Password
+
+
+@router.post("/clear-database", status_code=204)
+def clear_database(body: ClearDatabase, session: DbSession, admin: AdminUser) -> None:
+    admin_id = admin.id
+    # Block writes during the purge, including registrations and project edits.
+    try:
+        session.execute(
+            text(
+                "LOCK TABLE users, projects, project_members, tasks IN EXCLUSIVE MODE NOWAIT"
+            )
+        )
+    except OperationalError as error:
+        if getattr(error.orig, "sqlstate", None) == "55P03":
+            raise HTTPException(409, "The database is busy. Try again.") from None
+        raise
+
+    current = session.get(User, admin_id, populate_existing=True)
+    if current is None:
+        raise unauthorized()
+    if current.role != "admin":
+        raise HTTPException(403, "Administrator access required.")
+    if not verify_password(body.password.get_secret_value(), current.password_hash):
+        raise HTTPException(403, "Incorrect current password.")
+
+    # Project deletion cascades to its tasks and memberships.
+    session.execute(delete(Project))
+    session.execute(delete(User).where(User.id != admin_id))
+    session.commit()
 
 
 @router.get("/{user_id}", response_model=UserRead)

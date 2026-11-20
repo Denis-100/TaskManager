@@ -56,6 +56,8 @@ async function api(path, { method = "GET", body, authenticated = true } = {}) {
       : detail;
     const translated = {
       "This email is already in use.": "Этот email уже используется.",
+      "Incorrect current password.": "Неверный текущий пароль.",
+      "The database is busy. Try again.": "База занята. Повторите попытку.",
       "The last administrator cannot be deleted.": "Нельзя удалить последнего администратора.",
       "Reassign the user's projects before deleting the user.": "Сначала передайте проекты этого пользователя другому руководителю.",
       "The new project manager must have the manager role.": "Выберите пользователя с ролью руководителя.",
@@ -265,6 +267,31 @@ function showProfile() {
     element("h3", "Смена пароля"), changePassword, remove);
 }
 
+function databaseCleanup() {
+  const confirmForm = form([
+    element("p", "Все проекты, задачи, участники и другие аккаунты будут удалены безвозвратно. Ваш аккаунт сохранится."),
+    password("Текущий пароль администратора", "password", false),
+  ], "Подтвердить очистку", (body, node) => run(async () => {
+    node.reset();
+    await api("/users/clear-database", { method: "POST", body });
+  }, "База данных очищена.", showUsers));
+
+  const open = button("Очистить базу данных", () => {
+    confirmForm.hidden = false;
+    open.hidden = true;
+    confirmForm.elements.password.focus();
+  });
+  const cancel = button("Отмена", () => {
+    confirmForm.reset();
+    confirmForm.hidden = true;
+    open.hidden = false;
+    open.focus();
+  });
+  confirmForm.append(cancel);
+  confirmForm.hidden = true;
+  return element("section", open, confirmForm);
+}
+
 async function showUsers() {
   const users = await api("/users");
   const addUser = userForm("Создать пользователя", (body, node) => run(async () => {
@@ -293,7 +320,7 @@ async function showUsers() {
   });
 
   showView("users", element("h2", "Пользователи"), details("Создать пользователя", addUser),
-    table(["Пользователь", "Email", "Роль", "Действия"], rows, "Пользователей пока нет."));
+    table(["Пользователь", "Email", "Роль", "Действия"], rows, "Пользователей пока нет."), databaseCleanup());
 }
 
 function projectForm(project, users) {
