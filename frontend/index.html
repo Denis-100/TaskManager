@@ -11,23 +11,27 @@
   <header>
     <h1>TaskManager</h1>
     <div id="session" hidden>
-      <p id="identity"></p>
+      <div class="session-bar">
+        <p id="identity"></p>
+        <button type="button" id="logout">Выйти</button>
+      </div>
       <nav aria-label="Разделы">
         <button type="button" data-view="projects">Проекты</button>
         <button type="button" data-view="users" hidden>Пользователи</button>
         <button type="button" data-view="profile">Профиль</button>
-        <button type="button" id="logout">Выйти</button>
       </nav>
     </div>
   </header>
-  <p id="status" role="status" hidden></p>
+  <div role="status" aria-atomic="true">
+    <p id="status" hidden></p>
+  </div>
   <main>
-    <section id="auth" hidden>
+    <section id="auth" class="panel" hidden>
       <h2>Вход</h2>
       <form id="login">
         <label>Логин <input name="login" required maxlength="50" autocomplete="username"></label>
         <label>Пароль <input name="password" type="password" required maxlength="1024" autocomplete="current-password"></label>
-        <button>Войти</button>
+        <button type="submit">Войти</button>
       </form>
       <details>
         <summary>Регистрация</summary>
