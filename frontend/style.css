@@ -39,6 +39,8 @@ header, .panel {
 header { margin-bottom: 1.25rem; }
 .panel + .panel { margin-top: 1rem; }
 .panel > :last-child { margin-bottom: 0; }
+#project-info { display: contents; }
+#project-info > :last-child, #no-projects { margin-bottom: 0; }
 #auth { max-width: 30rem; margin-inline: auto; }
 
 .session-bar, nav, .section-header, .project-controls, .form-actions {
@@ -58,6 +60,8 @@ nav button[aria-current="page"] { border-color: #bacce5; background: var(--tint)
 .section-header > details, .project-controls > details { margin: 0; }
 .section-header > details[open], .project-controls > details[open] { flex-basis: 100%; }
 .project-controls { align-items: flex-end; gap: .7rem; margin-bottom: 1rem; }
+.project-controls:has(.project-picker[hidden]) { display: contents; }
+.project-controls:has(.project-picker[hidden]) > details { margin: .6rem 0; }
 .project-picker { display: grid; gap: .25rem; width: min(100%, 30rem); }
 
 button, input, select, textarea, summary {

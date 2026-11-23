@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TaskManager</title>
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/projects.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -35,10 +36,231 @@
       </form>
       <details>
         <summary>Регистрация</summary>
-        <div id="registration"></div>
+        <form id="registration">
+          <label>Имя <input name="first_name" required maxlength="100"></label>
+          <label>Фамилия <input name="last_name" required maxlength="100"></label>
+          <label>Логин <input name="login" required maxlength="50"></label>
+          <label>Email (необязательно) <input name="email" maxlength="254" inputmode="email"></label>
+          <label>Пароль (от 12 символов) <input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label>
+          <button type="submit">Зарегистрироваться</button>
+        </form>
       </details>
     </section>
-    <section id="view" aria-label="Рабочая область" hidden></section>
+    <section id="view" aria-label="Рабочая область" hidden>
+      <div id="projects-view" hidden>
+        <h2>Проекты</h2>
+        <section class="panel">
+          <div class="project-controls" id="project-controls">
+            <label class="project-picker">Выбранный проект <select id="project-select" name="project"></select></label>
+            <details id="create-project" class="primary-action">
+              <summary>Новый проект</summary>
+            </details>
+          </div>
+          <p id="no-projects" hidden>Доступных проектов пока нет.</p>
+          <div id="project-info">
+            <h3 id="project-name"></h3>
+            <p id="project-manager"></p>
+            <p id="project-description" class="description"></p>
+            <details id="edit-project" name="project-actions">
+              <summary>Редактировать проект</summary>
+              <button id="delete-project" class="danger" type="button">Удалить проект</button>
+            </details>
+            <details id="transfer-project" name="project-actions">
+              <summary>Передача проекта</summary>
+              <p id="no-managers">Других руководителей пока нет.</p>
+              <form id="transfer-form">
+                <div class="user-picker">
+                  <label>Поиск по ФИО или логину <input type="search"></label>
+                  <label>Новый руководитель <select name="manager_id" required></select></label>
+                </div>
+                <button type="submit">Передать проект</button>
+              </form>
+            </details>
+          </div>
+        </section>
+        <section id="project-tasks" class="panel">
+          <div class="section-header">
+            <h3>Задачи</h3>
+            <details id="create-task" class="primary-action">
+              <summary>Новая задача</summary>
+            </details>
+          </div>
+          <div id="task-filters" class="filters">
+            <label>Статус <select id="filter-status"><option value="">Все статусы</option></select></label>
+            <label>Приоритет <select id="filter-priority"><option value="">Все приоритеты</option></select></label>
+            <label>Исполнитель <select id="filter-assignee">
+              <option value="">Все исполнители</option>
+              <option value="none">Без исполнителя</option>
+            </select></label>
+          </div>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Задачи проекта">
+            <table role="table">
+              <thead role="rowgroup"><tr role="row">
+                <th scope="col" role="columnheader">Задача</th>
+                <th scope="col" role="columnheader">Исполнитель</th>
+                <th scope="col" role="columnheader">Статус</th>
+                <th scope="col" role="columnheader">Приоритет</th>
+                <th scope="col" role="columnheader">Дедлайн</th>
+                <th scope="col" role="columnheader">Действия</th>
+              </tr></thead>
+              <tbody role="rowgroup" id="task-rows"></tbody>
+            </table>
+          </div>
+          <p class="empty" hidden></p>
+        </section>
+        <section id="project-members" class="panel">
+          <div class="section-header">
+            <h3>Участники</h3>
+            <details id="add-member">
+              <summary>Добавить участника</summary>
+              <form id="member-form">
+                <div class="user-picker">
+                  <label>Поиск по ФИО или логину <input type="search"></label>
+                  <label>Роль <select name="filter_role"><option value="">Все роли</option></select></label>
+                  <label>Пользователь <select name="user_id" required></select></label>
+                </div>
+                <button type="submit">Добавить участника</button>
+              </form>
+            </details>
+          </div>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Участники проекта">
+            <table role="table">
+              <thead role="rowgroup"><tr role="row">
+                <th scope="col" role="columnheader">Участник</th>
+                <th scope="col" role="columnheader">Роль</th>
+                <th scope="col" role="columnheader">Действия</th>
+              </tr></thead>
+              <tbody role="rowgroup" id="member-rows"></tbody>
+            </table>
+          </div>
+          <p class="empty" hidden>Участников пока нет.</p>
+        </section>
+      </div>
+      <div id="users-view" hidden>
+        <h2>Пользователи</h2>
+        <section class="panel" id="user-list">
+          <details class="primary-action">
+            <summary>Создать пользователя</summary>
+            <form id="create-user">
+              <label>Имя <input name="first_name" required maxlength="100"></label>
+              <label>Фамилия <input name="last_name" required maxlength="100"></label>
+              <label>Логин <input name="login" required maxlength="50"></label>
+              <label>Email (необязательно) <input name="email" maxlength="254" inputmode="email"></label>
+              <label>Пароль (от 12 символов) <input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label>
+              <button type="submit">Создать пользователя</button>
+            </form>
+          </details>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Список пользователей">
+            <table role="table">
+              <thead role="rowgroup"><tr role="row">
+                <th scope="col" role="columnheader">Пользователь</th>
+                <th scope="col" role="columnheader">Email</th>
+                <th scope="col" role="columnheader">Роль</th>
+                <th scope="col" role="columnheader">Действия</th>
+              </tr></thead>
+              <tbody role="rowgroup" id="user-rows"></tbody>
+            </table>
+          </div>
+          <p class="empty" hidden>Пользователей пока нет.</p>
+        </section>
+        <section class="panel">
+          <h3>Обслуживание базы данных</h3>
+          <button id="open-cleanup" class="danger" type="button">Очистить базу данных</button>
+          <form id="cleanup" hidden>
+            <p>Все проекты, задачи, участники и другие аккаунты будут удалены безвозвратно. Ваш аккаунт сохранится.</p>
+            <label>Текущий пароль администратора <input name="password" type="password" required maxlength="1024" autocomplete="current-password"></label>
+            <div class="form-actions">
+              <button type="submit" class="danger">Подтвердить очистку</button>
+              <button id="cancel-cleanup" type="button">Отмена</button>
+            </div>
+          </form>
+        </section>
+      </div>
+      <div id="profile-view" hidden>
+        <h2>Профиль</h2>
+        <section class="panel">
+          <h3>Личные данные</h3>
+          <form id="profile">
+            <label>Имя <input name="first_name" required maxlength="100"></label>
+            <label>Фамилия <input name="last_name" required maxlength="100"></label>
+            <label>Email (необязательно) <input name="email" maxlength="254" inputmode="email"></label>
+            <button type="submit">Сохранить профиль</button>
+          </form>
+        </section>
+        <section class="panel">
+          <details>
+            <summary>Смена пароля</summary>
+            <form id="change-password">
+              <label>Текущий пароль <input name="old_password" type="password" required maxlength="1024" autocomplete="current-password"></label>
+              <label>Новый пароль (от 12 символов) <input name="new_password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label>
+              <button type="submit">Изменить пароль</button>
+            </form>
+          </details>
+          <details>
+            <summary>Удаление аккаунта</summary>
+            <button type="button" class="danger" id="delete-account">Удалить аккаунт</button>
+          </details>
+        </section>
+      </div>
+    </section>
   </main>
+  <template id="edit-user-template">
+    <details name="user-actions">
+      <summary>Изменить</summary>
+      <form>
+        <label>Имя <input name="first_name" required maxlength="100"></label>
+        <label>Фамилия <input name="last_name" required maxlength="100"></label>
+        <label>Логин <input name="login" required maxlength="50"></label>
+        <label>Email (необязательно) <input name="email" maxlength="254" inputmode="email"></label>
+        <label>Роль <select name="role">
+          <option value="user">Участник</option>
+          <option value="manager">Руководитель</option>
+        </select></label>
+        <button type="submit">Сохранить</button>
+      </form>
+      <button type="button" class="danger">Удалить пользователя</button>
+    </details>
+  </template>
+  <template id="project-form-template">
+    <form>
+      <label>Название <input name="name" required maxlength="200"></label>
+      <label>Описание <textarea name="description"></textarea></label>
+      <div class="user-picker">
+        <label>Поиск по ФИО или логину <input type="search"></label>
+        <label>Руководитель <select name="manager_id" required></select></label>
+      </div>
+      <button type="submit"></button>
+    </form>
+  </template>
+  <template id="task-form-template">
+    <form>
+      <label>Название задачи <input name="title" required maxlength="200"></label>
+      <label>Описание <textarea name="description"></textarea></label>
+      <div class="user-picker">
+        <label>Поиск по ФИО или логину <input type="search"></label>
+        <label>Исполнитель <select name="assigned_to_id"></select></label>
+      </div>
+      <label>Статус <select name="status"></select></label>
+      <label>Приоритет <select name="priority"></select></label>
+      <label>Дедлайн (местное время) <input name="deadline" type="datetime-local"></label>
+      <button type="submit"></button>
+    </form>
+  </template>
+  <template id="task-row-template">
+    <div><strong></strong><p class="description"></p></div>
+    <div class="task-actions">
+      <details name="task-actions">
+        <summary>Сменить статус</summary>
+        <form>
+          <label>Статус <select name="status"></select></label>
+          <button type="submit">Сохранить статус</button>
+        </form>
+      </details>
+      <details name="task-actions">
+        <summary>Редактировать задачу</summary>
+        <button type="button" class="danger">Удалить задачу</button>
+      </details>
+    </div>
+  </template>
 </body>
 </html>

@@ -1,14 +1,13 @@
-from collections.abc import Iterator, Mapping
-from typing import Annotated, TypeVar
+from collections.abc import Iterator
+from typing import TypeVar
 
-from fastapi import Depends, HTTPException, Path, Request
+from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.api.schemas import MAX_ID
 from backend.db.models import Base, Project, User
 
 Model = TypeVar("Model", bound=Base)
@@ -19,8 +18,8 @@ def get_session(request: Request) -> Iterator[Session]:
         yield session
 
 
-DbSession = Annotated[Session, Depends(get_session)]
-PathId = Annotated[int, Path(gt=0, le=MAX_ID)]
+def unauthorized(detail: str = "Invalid or missing access token.") -> HTTPException:
+    return HTTPException(401, detail, headers={"WWW-Authenticate": "Bearer"})
 
 
 def get_or_404(
@@ -37,9 +36,16 @@ def get_or_404(
     return record
 
 
-def apply_changes(record: Base, changes: Mapping[str, object]) -> None:
+def apply_changes(record: Base, changes: dict[str, object]) -> None:
     for field, value in changes.items():
         setattr(record, field, value)
+
+
+def user_manages_projects(session: Session, user_id: int) -> bool:
+    project_id = session.scalar(
+        select(Project.id).where(Project.manager_id == user_id).limit(1)
+    )
+    return project_id is not None
 
 
 def delete_account(session: Session, actor: User, user_id: int) -> None:
@@ -49,11 +55,7 @@ def delete_account(session: Session, actor: User, user_id: int) -> None:
     )
     current_actor = session.get(User, actor.id, populate_existing=True)
     if current_actor is None:
-        raise HTTPException(
-            401,
-            "Invalid or missing access token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise unauthorized()
     if user_id != actor.id and current_actor.role != "admin":
         raise HTTPException(403, "Administrator access required.")
 
@@ -64,10 +66,7 @@ def delete_account(session: Session, actor: User, user_id: int) -> None:
         )
         if admins <= 1:
             raise HTTPException(403, "The last administrator cannot be deleted.")
-    if (
-        session.scalar(select(Project.id).where(Project.manager_id == user_id).limit(1))
-        is not None
-    ):
+    if user_manages_projects(session, user_id):
         raise HTTPException(
             409, "Reassign the user's projects before deleting the user."
         )

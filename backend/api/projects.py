@@ -1,12 +1,13 @@
 from collections.abc import Sequence
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from backend.api.auth import CurrentUser
-from backend.api.dependencies import DbSession, PathId, apply_changes, get_or_404
+from backend.api.auth import get_current_user
+from backend.api.dependencies import apply_changes, get_or_404, get_session
 from backend.api.schemas import (
+    MAX_ID,
     MemberCreate,
     MemberRead,
     ProjectCreate,
@@ -59,7 +60,9 @@ def validate_manager(
 
 @router.post("", response_model=ProjectRead, status_code=201)
 def create_project(
-    body: ProjectCreate, session: DbSession, actor: CurrentUser
+    body: ProjectCreate,
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
 ) -> Project:
     if actor.role != "admin" and (
         actor.role != "manager" or body.manager_id != actor.id
@@ -73,7 +76,9 @@ def create_project(
 
 
 @router.get("", response_model=list[ProjectRead])
-def list_projects(session: DbSession, actor: CurrentUser) -> Sequence[Project]:
+def list_projects(
+    session: Session = Depends(get_session), actor: User = Depends(get_current_user)
+) -> Sequence[Project]:
     query = select(Project)
     if actor.role != "admin":
         memberships = select(ProjectMember.project_id).where(
@@ -84,24 +89,36 @@ def list_projects(session: DbSession, actor: CurrentUser) -> Sequence[Project]:
 
 
 @router.get("/{project_id}", response_model=ProjectRead)
-def read_project(project_id: PathId, session: DbSession, actor: CurrentUser) -> Project:
+def read_project(
+    project_id: int = Path(gt=0, le=MAX_ID),
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
+) -> Project:
     return project_for_access(session, actor, project_id)
 
 
 @router.patch("/{project_id}", response_model=ProjectRead)
 def update_project(
-    project_id: PathId, body: ProjectUpdate, session: DbSession, actor: CurrentUser
+    body: ProjectUpdate,
+    project_id: int = Path(gt=0, le=MAX_ID),
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
 ) -> Project:
     project = project_for_access(session, actor, project_id, manage=True, lock=True)
-    if "manager_id" in body and body["manager_id"] != project.manager_id:
-        validate_manager(session, body["manager_id"], transfer=True)
-    apply_changes(project, body)
+    changes = body.model_dump(exclude_unset=True)
+    if body.manager_id is not None and body.manager_id != project.manager_id:
+        validate_manager(session, body.manager_id, transfer=True)
+    apply_changes(project, changes)
     session.commit()
     return project
 
 
 @router.delete("/{project_id}", status_code=204)
-def delete_project(project_id: PathId, session: DbSession, actor: CurrentUser) -> None:
+def delete_project(
+    project_id: int = Path(gt=0, le=MAX_ID),
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
+) -> None:
     project = project_for_access(session, actor, project_id, manage=True, lock=True)
     session.delete(project)
     session.commit()
@@ -109,7 +126,9 @@ def delete_project(project_id: PathId, session: DbSession, actor: CurrentUser) -
 
 @router.get("/{project_id}/members", response_model=list[MemberRead])
 def list_members(
-    project_id: PathId, session: DbSession, actor: CurrentUser
+    project_id: int = Path(gt=0, le=MAX_ID),
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
 ) -> Sequence[ProjectMember]:
     project_for_access(session, actor, project_id)
     query = (
@@ -123,7 +142,10 @@ def list_members(
 
 @router.post("/{project_id}/members", response_model=MemberRead, status_code=201)
 def add_member(
-    project_id: PathId, body: MemberCreate, session: DbSession, actor: CurrentUser
+    body: MemberCreate,
+    project_id: int = Path(gt=0, le=MAX_ID),
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
 ) -> ProjectMember:
     project_for_access(session, actor, project_id, manage=True, lock=True)
     user = get_or_404(session, User, body.user_id, "User not found.")
@@ -135,7 +157,10 @@ def add_member(
 
 @router.delete("/{project_id}/members/{user_id}", status_code=204)
 def remove_member(
-    project_id: PathId, user_id: PathId, session: DbSession, actor: CurrentUser
+    project_id: int = Path(gt=0, le=MAX_ID),
+    user_id: int = Path(gt=0, le=MAX_ID),
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
 ) -> None:
     project = project_for_access(session, actor, project_id, manage=True, lock=True)
     if user_id == project.manager_id:

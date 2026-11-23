@@ -1,12 +1,11 @@
 from collections.abc import Sequence
-from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import Select, or_, select
 from sqlalchemy.orm import Session
 
-from backend.api.auth import CurrentUser
-from backend.api.dependencies import DbSession, PathId, apply_changes, get_or_404
+from backend.api.auth import get_current_user
+from backend.api.dependencies import apply_changes, get_or_404, get_session
 from backend.api.projects import can_manage_project, project_for_access
 from backend.api.schemas import MAX_ID, TaskCreate, TaskRead, TaskUpdate
 from backend.db.models import Project, Task, User
@@ -26,7 +25,7 @@ def visible_tasks(actor: User) -> Select:
 
 
 def task_for_change(session: Session, actor: User, task_id: int) -> tuple[Task, bool]:
-    task = read_task(task_id, session, actor)
+    task = find_visible_task(session, actor, task_id)
     # Keep the same lock order as membership changes: project, then task.
     project = project_for_access(session, actor, task.project_id, lock=True)
     task = get_or_404(session, Task, task_id, "Task not found.", lock=True)
@@ -37,7 +36,11 @@ def task_for_change(session: Session, actor: User, task_id: int) -> tuple[Task, 
 
 
 @router.post("", response_model=TaskRead, status_code=201)
-def create_task(body: TaskCreate, session: DbSession, actor: CurrentUser) -> Task:
+def create_task(
+    body: TaskCreate,
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
+) -> Task:
     project_for_access(session, actor, body.project_id, manage=True, lock=True)
     task = Task(**body.model_dump(exclude_unset=True))
     session.add(task)
@@ -47,9 +50,9 @@ def create_task(body: TaskCreate, session: DbSession, actor: CurrentUser) -> Tas
 
 @router.get("", response_model=list[TaskRead])
 def list_tasks(
-    session: DbSession,
-    actor: CurrentUser,
-    project_id: Annotated[int | None, Query(gt=0, le=MAX_ID)] = None,
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
+    project_id: int | None = Query(default=None, gt=0, le=MAX_ID),
 ) -> Sequence[Task]:
     query = visible_tasks(actor)
     if project_id is not None:
@@ -59,7 +62,15 @@ def list_tasks(
 
 
 @router.get("/{task_id}", response_model=TaskRead)
-def read_task(task_id: PathId, session: DbSession, actor: CurrentUser) -> Task:
+def read_task(
+    task_id: int = Path(gt=0, le=MAX_ID),
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
+) -> Task:
+    return find_visible_task(session, actor, task_id)
+
+
+def find_visible_task(session: Session, actor: User, task_id: int) -> Task:
     task = session.scalar(visible_tasks(actor).where(Task.id == task_id))
     if task is None:
         raise HTTPException(404, "Task not found.")
@@ -68,20 +79,28 @@ def read_task(task_id: PathId, session: DbSession, actor: CurrentUser) -> Task:
 
 @router.patch("/{task_id}", response_model=TaskRead)
 def update_task(
-    task_id: PathId, body: TaskUpdate, session: DbSession, actor: CurrentUser
+    body: TaskUpdate,
+    task_id: int = Path(gt=0, le=MAX_ID),
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
 ) -> Task:
     task, manage = task_for_change(session, actor, task_id)
-    if not manage and set(body) != {"status"}:
+    changes = body.model_dump(exclude_unset=True)
+    if not manage and changes.keys() != {"status"}:
         raise HTTPException(
             403, "You can only change the status of a task assigned to you."
         )
-    apply_changes(task, body)
+    apply_changes(task, changes)
     session.commit()
     return task
 
 
 @router.delete("/{task_id}", status_code=204)
-def delete_task(task_id: PathId, session: DbSession, actor: CurrentUser) -> None:
+def delete_task(
+    task_id: int = Path(gt=0, le=MAX_ID),
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
+) -> None:
     task, manage = task_for_change(session, actor, task_id)
     if not manage:
         raise HTTPException(403, "Project management access required.")

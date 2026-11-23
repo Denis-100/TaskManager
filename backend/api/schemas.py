@@ -1,20 +1,16 @@
 from datetime import datetime
-from typing import Annotated, Literal, TypedDict
+from typing import Literal
 
 from pydantic import (
-    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
     SecretStr,
-    StringConstraints,
-    with_config,
+    field_validator,
 )
 
 MAX_ID = (1 << 63) - 1
-
-Id = Annotated[int, Field(gt=0, le=MAX_ID, strict=True)]
 Role = Literal["admin", "manager", "user"]
 TaskStatus = Literal["todo", "in_progress", "done"]
 Priority = Literal["low", "medium", "high"]
@@ -30,71 +26,81 @@ def validate_text(value: str) -> str:
     return value
 
 
-Text = Annotated[str, AfterValidator(validate_text)]
-Login = Annotated[
-    Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)
-]
-PersonName = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
-    AfterValidator(validate_text),
-]
-Email = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=254),
-    AfterValidator(validate_text),
-]
-Title = Annotated[
-    Text, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
-]
-
-
-def validate_password(value: SecretStr) -> SecretStr:
-    validate_text(value.get_secret_value())
-    return value
-
-
 class RequestBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator(
+        "login",
+        "first_name",
+        "last_name",
+        "email",
+        "name",
+        "title",
+        mode="before",
+        check_fields=False,
+    )
+    @classmethod
+    def trim_text(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator(
+        "login",
+        "first_name",
+        "last_name",
+        "email",
+        "name",
+        "title",
+        "description",
+        check_fields=False,
+    )
+    @classmethod
+    def check_text(cls, value):
+        if value is not None:
+            validate_text(value)
+        return value
+
+    @field_validator("password", "old_password", "new_password", check_fields=False)
+    @classmethod
+    def check_password_text(cls, value: SecretStr) -> SecretStr:
+        validate_text(value.get_secret_value())
+        return value
 
 
 class ReadModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-Password = Annotated[
-    SecretStr, Field(min_length=1, max_length=1024), AfterValidator(validate_password)
-]
-
-
-def validate_new_password(value: SecretStr) -> SecretStr:
+def check_new_password(value: SecretStr) -> SecretStr:
     if value.get_secret_value().isspace():
         raise ValueError("A password must contain a non-whitespace character.")
-    return validate_password(value)
-
-
-NewPassword = Annotated[
-    SecretStr,
-    Field(min_length=12, max_length=1024),
-    AfterValidator(validate_new_password),
-]
+    return value
 
 
 class Credentials(RequestBody):
-    login: Login
-    password: Password
+    login: str = Field(min_length=1, max_length=50)
+    password: SecretStr = Field(min_length=1, max_length=1024)
 
 
 class UserCreate(Credentials):
-    first_name: PersonName
-    last_name: PersonName
-    password: NewPassword
-    email: Email | None = None
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+    password: SecretStr = Field(min_length=12, max_length=1024)
+    email: str | None = Field(default=None, min_length=1, max_length=254)
+
+    validate_new_password = field_validator("password")(check_new_password)
 
 
 class PasswordChange(RequestBody):
-    old_password: Password
-    new_password: NewPassword
+    old_password: SecretStr = Field(min_length=1, max_length=1024)
+    new_password: SecretStr = Field(min_length=12, max_length=1024)
+
+    validate_new_password = field_validator("new_password")(check_new_password)
+
+
+class ClearDatabase(RequestBody):
+    password: SecretStr = Field(min_length=1, max_length=1024)
 
 
 class AccessToken(BaseModel):
@@ -102,21 +108,16 @@ class AccessToken(BaseModel):
     token_type: Literal["bearer"] = "bearer"
 
 
-# A missing PATCH key is optional. Only nullable columns accept an explicit null.
-@with_config(ConfigDict(extra="forbid"))
-class UserUpdate(TypedDict, total=False):
-    login: Login
-    first_name: PersonName
-    last_name: PersonName
-    email: Email | None
-    role: Literal["manager", "user"]
+# Defaults allow omitted PATCH keys. An explicit null is rejected for required columns.
+class ProfileUpdate(RequestBody):
+    first_name: str = Field(default=None, min_length=1, max_length=100)
+    last_name: str = Field(default=None, min_length=1, max_length=100)
+    email: str | None = Field(default=None, min_length=1, max_length=254)
 
 
-@with_config(ConfigDict(extra="forbid"))
-class ProfileUpdate(TypedDict, total=False):
-    first_name: PersonName
-    last_name: PersonName
-    email: Email | None
+class UserUpdate(ProfileUpdate):
+    login: str = Field(default=None, min_length=1, max_length=50)
+    role: Literal["manager", "user"] = None
 
 
 class PublicUser(ReadModel):
@@ -132,16 +133,15 @@ class UserRead(PublicUser):
 
 
 class ProjectCreate(RequestBody):
-    name: Title
-    manager_id: Id
-    description: Text | None = None
+    name: str = Field(min_length=1, max_length=200)
+    manager_id: int = Field(gt=0, le=MAX_ID, strict=True)
+    description: str | None = None
 
 
-@with_config(ConfigDict(extra="forbid"))
-class ProjectUpdate(TypedDict, total=False):
-    name: Title
-    manager_id: Id
-    description: Text | None
+class ProjectUpdate(RequestBody):
+    name: str = Field(default=None, min_length=1, max_length=200)
+    manager_id: int = Field(default=None, gt=0, le=MAX_ID, strict=True)
+    description: str | None = None
 
 
 class ProjectRead(ReadModel):
@@ -153,7 +153,7 @@ class ProjectRead(ReadModel):
 
 
 class MemberCreate(RequestBody):
-    user_id: Id
+    user_id: int = Field(gt=0, le=MAX_ID, strict=True)
 
 
 class MemberRead(ReadModel):
@@ -164,23 +164,22 @@ class MemberRead(ReadModel):
 
 
 class TaskCreate(RequestBody):
-    project_id: Id
-    title: Title
-    description: Text | None = None
-    assigned_to_id: Id | None = None
+    project_id: int = Field(gt=0, le=MAX_ID, strict=True)
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+    assigned_to_id: int | None = Field(default=None, gt=0, le=MAX_ID, strict=True)
     status: TaskStatus = "todo"
     priority: Priority = "medium"
     deadline: AwareDatetime | None = None
 
 
-@with_config(ConfigDict(extra="forbid"))
-class TaskUpdate(TypedDict, total=False):
-    title: Title
-    description: Text | None
-    assigned_to_id: Id | None
-    status: TaskStatus
-    priority: Priority
-    deadline: AwareDatetime | None
+class TaskUpdate(RequestBody):
+    title: str = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+    assigned_to_id: int | None = Field(default=None, gt=0, le=MAX_ID, strict=True)
+    status: TaskStatus = None
+    priority: Priority = None
+    deadline: AwareDatetime | None = None
 
 
 class TaskRead(ReadModel):
