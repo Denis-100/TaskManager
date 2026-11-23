@@ -9,7 +9,9 @@ CONFIG_FILE = ROOT / "config.local.json"
 
 
 def load_config() -> dict:
-    path = CONFIG_FILE if CONFIG_FILE.exists() else ROOT / "config.example.json"
+    path = CONFIG_FILE
+    if not path.exists():
+        path = ROOT / "config.example.json"
     try:
         config = json.loads(path.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError:
@@ -18,26 +20,30 @@ def load_config() -> dict:
         raise TypeError("Настройки в config.local.json должны быть объектом JSON.")
 
     secret = config.get("jwt_secret")
-    if secret in (None, ""):
+    if secret is None or secret == "":
         config["jwt_secret"] = token_urlsafe(32)
-        CONFIG_FILE.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     elif not isinstance(secret, str) or len(secret.encode()) < 32:
         raise ValueError(
             "Очистите jwt_secret в config.local.json для генерации нового ключа."
         )
+    if path != CONFIG_FILE or not secret:
+        CONFIG_FILE.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     return config
 
 
 def database_url(config: dict, *, test: bool = False) -> URL:
-    name = config.get("test_database" if test else "database")
-    if test and (not name or name == config.get("database")):
-        raise ValueError("Укажите отдельную базу в test_database в config.local.json.")
-    if not isinstance(config.get("password"), str) or not config["password"]:
+    name = config.get("database")
+    if test:
+        name = config.get("test_database")
+        if not name or name == config.get("database"):
+            raise ValueError("Укажите отдельную базу в test_database в config.local.json.")
+    password = config.get("password")
+    if not isinstance(password, str) or not password:
         raise ValueError("Укажите пароль PostgreSQL в config.local.json.")
     return URL.create(
         "postgresql+psycopg",
         username=config["user"],
-        password=config["password"],
+        password=password,
         host=config["host"],
         port=config["port"],
         database=name,

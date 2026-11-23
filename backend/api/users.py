@@ -7,17 +7,13 @@ from sqlalchemy.orm import Session
 
 from backend.api.auth import (
     create_account,
+    delete_account,
     get_current_user,
     require_admin,
-)
-from backend.api.dependencies import (
-    apply_changes,
-    delete_account,
-    get_or_404,
-    get_session,
     unauthorized,
     user_manages_projects,
 )
+from backend.api.dependencies import get_session
 from backend.api.schemas import (
     MAX_ID,
     ClearDatabase,
@@ -26,7 +22,6 @@ from backend.api.schemas import (
     UserCreate,
     UserRead,
     UserUpdate,
-    validate_text,
 )
 from backend.db.models import Project, User
 from backend.db.passwords import verify_password
@@ -60,10 +55,8 @@ def user_directory(
     if actor.role not in {"admin", "manager"}:
         raise HTTPException(403, "User directory access required.")
 
-    try:
-        validate_text(q)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from None
+    if "\x00" in q:
+        raise HTTPException(422, "Text must not contain a null character.")
 
     users = select(User)
     for term in q.split():
@@ -120,7 +113,10 @@ def read_user(
     session: Session = Depends(get_session),
     admin: User = Depends(require_admin),
 ) -> User:
-    return get_or_404(session, User, user_id, "User not found.")
+    user = session.get(User, user_id)
+    if user is None:
+        raise HTTPException(404, "User not found.")
+    return user
 
 
 @router.patch("/{user_id}", response_model=UserRead)
@@ -130,18 +126,26 @@ def update_user(
     session: Session = Depends(get_session),
     admin: User = Depends(require_admin),
 ) -> User:
-    changes = body.model_dump(exclude_unset=True)
-    user = get_or_404(
-        session, User, user_id, "User not found.", lock=body.role is not None
-    )
-    if body.role is not None and user.role == "admin":
-        raise HTTPException(403, "The administrator role is fixed.")
-    demoting_manager = body.role == "user" and user.role == "manager"
-    if demoting_manager and user_manages_projects(session, user_id):
-        raise HTTPException(
-            409, "Reassign the user's projects before removing their manager role."
-        )
-    apply_changes(user, changes)
+    # A role change and a project transfer must check the same user in turn.
+    if body.role is None:
+        user = session.get(User, user_id)
+    else:
+        user = session.get(User, user_id, with_for_update=True, populate_existing=True)
+    if user is None:
+        raise HTTPException(404, "User not found.")
+
+    if body.role is not None:
+        if user.role == "admin":
+            raise HTTPException(403, "The administrator role is fixed.")
+        demoting_manager = user.role == "manager" and body.role == "user"
+        if demoting_manager and user_manages_projects(session, user_id):
+            raise HTTPException(
+                409, "Reassign the user's projects before removing their manager role."
+            )
+        user.role = body.role
+
+    for field, value in body.model_dump(exclude_unset=True, exclude={"role"}).items():
+        setattr(user, field, value)
     session.commit()
     return user
 

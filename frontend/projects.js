@@ -11,7 +11,11 @@ const memberPanel = document.getElementById("project-members");
 const statusFilter = document.getElementById("filter-status");
 const priorityFilter = document.getElementById("filter-priority");
 const assigneeFilter = document.getElementById("filter-assignee");
-let projects = [];
+const createProjectForm = document.getElementById("create-project-form");
+const editProjectForm = document.getElementById("edit-project-form");
+const transferForm = document.getElementById("transfer-form");
+const memberForm = document.getElementById("member-form");
+const createTaskForm = document.getElementById("create-task-form");
 let currentProject = null;
 let taskFilterProjectId = null;
 let taskRows = [];
@@ -29,11 +33,6 @@ function personOptions(people) {
   return people.map((person) => [person.id, userName(person)]);
 }
 
-function selectedId(select, people) {
-  // Use the original ID from the API, even when it exceeds Number.MAX_SAFE_INTEGER.
-  return people.find((person) => String(person.id) === select.value)?.id;
-}
-
 function setupUserPicker(form, select, people, selected, emptyLabel) {
   const search = form.querySelector('input[type="search"]');
   const roleFilter = form.elements.filter_role;
@@ -43,7 +42,10 @@ function setupUserPicker(form, select, people, selected, emptyLabel) {
     const matches = people.filter((person) => {
       if (roleFilter?.value && person.role !== roleFilter.value) return false;
       const name = userName(person).toLocaleLowerCase();
-      return terms.every((term) => name.includes(term));
+      for (const term of terms) {
+        if (!name.includes(term)) return false;
+      }
+      return true;
     });
     if (emptyLabel) {
       // Keep the current assignee selected while searching for a replacement.
@@ -55,32 +57,36 @@ function setupUserPicker(form, select, people, selected, emptyLabel) {
   }
 
   updateOptions(selected);
-  search.addEventListener("input", () => updateOptions(select.value));
-  roleFilter?.addEventListener("change", () => updateOptions(select.value));
+  // Replace the old handler when the form is filled for a different project.
+  search.oninput = () => updateOptions(select.value);
+  if (roleFilter) roleFilter.onchange = () => updateOptions(select.value);
 }
 
 async function showProjects(projectId) {
   const canCreate = user.role === "admin" || user.role === "manager";
-  const [availableProjects, people] = await Promise.all([
-    api("/projects"), canCreate ? api("/users/directory") : [],
-  ]);
+  const availableProjects = await api("/projects");
+  const people = canCreate ? await api("/users/directory") : [];
   const project = availableProjects.find((item) => item.id === projectId) ?? availableProjects[0];
 
   let tasks = [];
   let members = [];
   if (project) {
-    [tasks, members] = await Promise.all([
-      api(`/tasks?project_id=${project.id}`),
-      api(`/projects/${project.id}/members`),
-    ]);
+    tasks = await api(`/tasks?project_id=${project.id}`);
+    members = await api(`/projects/${project.id}/members`);
   }
 
-  projects = availableProjects;
   currentProject = project ?? null;
   createProjectDetails.hidden = !canCreate;
   createProjectDetails.open = false;
-  createProjectDetails.querySelector("form")?.remove();
-  if (canCreate) createProjectDetails.append(buildProjectForm(null, people));
+  createProjectForm.reset();
+
+  const managerPicker = createProjectForm.querySelector(".user-picker");
+  managerPicker.hidden = user.role !== "admin";
+  createProjectForm.elements.manager_id.disabled = managerPicker.hidden;
+  if (!managerPicker.hidden) {
+    const managers = people.filter((person) => person.role !== "user");
+    setupUserPicker(createProjectForm, createProjectForm.elements.manager_id, managers, user.id);
+  }
 
   projectSelect.closest("label").hidden = !project;
   document.getElementById("project-controls").hidden = !project && !canCreate;
@@ -88,7 +94,7 @@ async function showProjects(projectId) {
   document.getElementById("project-info").hidden = !project;
   taskPanel.hidden = memberPanel.hidden = !project;
   if (project) {
-    fillOptions(projectSelect, projects.map((item) => [item.id, item.name]), project.id);
+    fillOptions(projectSelect, availableProjects.map((item) => [item.id, item.name]), project.id);
     const manage = user.role === "admin" || (user.role === "manager" && project.manager_id === user.id);
     const projectPeople = members.map((member) => member.user);
     renderProject(project, projectPeople, people, manage);
@@ -105,64 +111,57 @@ function renderProject(project, members, people, manage) {
   document.getElementById("project-description").textContent = project.description || "Описание отсутствует.";
   editProjectDetails.hidden = transferProjectDetails.hidden = !manage;
   editProjectDetails.open = transferProjectDetails.open = false;
-  editProjectDetails.querySelector("form")?.remove();
   if (!manage) return;
 
-  document.getElementById("delete-project").before(buildProjectForm(project, people));
+  editProjectForm.elements.name.value = project.name;
+  editProjectForm.elements.description.value = project.description ?? "";
   const managers = people.filter((person) => person.role === "manager" && person.id !== project.manager_id);
-  const oldForm = document.getElementById("transfer-form");
-  const form = oldForm.cloneNode(true);
-  oldForm.replaceWith(form);
-  form.reset();
-  form.hidden = !managers.length;
-  document.getElementById("no-managers").hidden = Boolean(managers.length);
-  setupUserPicker(form, form.elements.manager_id, managers);
-  form.addEventListener("submit", (event) => transferProject(event, project, managers));
+  transferForm.reset();
+  transferForm.hidden = managers.length === 0;
+  document.getElementById("no-managers").hidden = !transferForm.hidden;
+  setupUserPicker(transferForm, transferForm.elements.manager_id, managers);
 }
 
-function buildProjectForm(project, people) {
-  const template = document.getElementById("project-form-template");
-  const form = template.content.firstElementChild.cloneNode(true);
-  form.elements.name.value = project?.name ?? "";
-  form.elements.description.value = project?.description ?? "";
-  form.querySelector('button').textContent = project ? "Сохранить проект" : "Создать проект";
-
-  const managers = people.filter((person) => person.role !== "user");
-  if (!project && user.role === "admin") {
-    setupUserPicker(form, form.elements.manager_id, managers, user.id);
-  } else {
-    form.querySelector(".user-picker").remove();
+function createProject(event) {
+  event.preventDefault();
+  const body = formValues(createProjectForm);
+  body.description = body.description || null;
+  body.manager_id = user.id;
+  if (user.role === "admin") {
+    body.manager_id = Number(createProjectForm.elements.manager_id.value);
   }
-  form.addEventListener("submit", (event) => saveProject(event, project, managers));
-  return form;
+
+  run(async () => {
+    const project = await api("/projects", { method: "POST", body });
+    await showProjects(project.id);
+  }, "Проект создан.");
 }
 
-function saveProject(event, project, managers) {
+function saveProject(event) {
   event.preventDefault();
-  const form = event.currentTarget;
+  const projectId = currentProject.id;
+  const body = formValues(editProjectForm);
+  body.description = body.description || null;
+
   run(async () => {
-    const body = {
-      name: form.elements.name.value,
-      description: form.elements.description.value || null,
-    };
-    if (!project) {
-      body.manager_id = user.role === "admin" ? selectedId(form.elements.manager_id, managers) : user.id;
-    }
-    const saved = await api(project ? `/projects/${project.id}` : "/projects", {
-      method: project ? "PATCH" : "POST", body,
+    await api(`/projects/${projectId}`, { method: "PATCH", body });
+    await showProjects(projectId);
+  }, "Проект сохранён.");
+}
+
+function transferProject(event) {
+  event.preventDefault();
+  const project = currentProject;
+  const select = transferForm.elements.manager_id;
+  if (!select.value) return;
+  const managerName = select.selectedOptions[0].textContent;
+  if (!confirm(`Передать проект «${project.name}» пользователю ${managerName}?`)) return;
+
+  run(async () => {
+    await api(`/projects/${project.id}`, {
+      method: "PATCH",
+      body: { manager_id: Number(select.value) },
     });
-    await showProjects(saved.id);
-  }, project ? "Проект сохранён." : "Проект создан.");
-}
-
-function transferProject(event, project, managers) {
-  event.preventDefault();
-  const managerId = selectedId(event.currentTarget.elements.manager_id, managers);
-  const manager = managers.find((person) => person.id === managerId);
-  if (!manager || !confirm(`Передать проект «${project.name}» пользователю ${userName(manager)}?`)) return;
-
-  run(async () => {
-    await api(`/projects/${project.id}`, { method: "PATCH", body: { manager_id: managerId } });
     await showProjects(project.id);
   }, "Проект передан.");
 }
@@ -182,13 +181,8 @@ function renderMembers(project, members, people, manage) {
   details.hidden = !manage || !available.length;
   details.open = false;
   if (!details.hidden) {
-    const oldForm = document.getElementById("member-form");
-    const form = oldForm.cloneNode(true);
-    oldForm.replaceWith(form);
-    form.reset();
-    fillOptions(form.elements.filter_role, [["", "Все роли"], ...Object.entries(roles)]);
-    setupUserPicker(form, form.elements.user_id, available);
-    form.addEventListener("submit", (event) => addMember(event, project.id, available));
+    memberForm.reset();
+    setupUserPicker(memberForm, memberForm.elements.user_id, available);
   }
 
   const rows = document.getElementById("member-rows");
@@ -209,9 +203,10 @@ function renderMembers(project, members, people, manage) {
   showEmptyTable(memberPanel, members.length ? "" : "Участников пока нет.");
 }
 
-function addMember(event, projectId, available) {
+function addMember(event) {
   event.preventDefault();
-  const userId = selectedId(event.currentTarget.elements.user_id, available);
+  const projectId = currentProject.id;
+  const userId = Number(memberForm.elements.user_id.value);
   run(async () => {
     await api(`/projects/${projectId}/members`, { method: "POST", body: { user_id: userId } });
     await showProjects(projectId);
@@ -232,34 +227,36 @@ function localDateTime(value) {
   return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function buildTaskForm(projectId, task, assignees) {
-  const template = document.getElementById("task-form-template");
-  const form = template.content.firstElementChild.cloneNode(true);
+function fillTaskForm(form, assignees, task) {
+  form.reset();
   form.elements.title.value = task?.title ?? "";
   form.elements.description.value = task?.description ?? "";
-  const originalDeadline = localDateTime(task?.deadline);
-  form.elements.deadline.value = originalDeadline;
+  form.elements.deadline.value = localDateTime(task?.deadline);
   fillOptions(form.elements.status, Object.entries(statuses), task?.status ?? "todo");
   fillOptions(form.elements.priority, Object.entries(priorities), task?.priority ?? "medium");
   setupUserPicker(form, form.elements.assigned_to_id, assignees, task?.assigned_to_id, "Без исполнителя");
-  form.querySelector("button").textContent = task ? "Сохранить задачу" : "Создать задачу";
-  form.addEventListener("submit", (event) => saveTask(event, projectId, task, assignees, originalDeadline));
-  return form;
 }
 
-function saveTask(event, projectId, task, assignees, originalDeadline) {
+function saveTask(event, task) {
   event.preventDefault();
-  const form = event.currentTarget;
+  const projectId = currentProject.id;
+  const body = formValues(event.currentTarget);
+  body.description = body.description || null;
+  body.assigned_to_id = body.assigned_to_id ? Number(body.assigned_to_id) : null;
+
   run(async () => {
-    const body = formValues(form);
-    body.description = body.description || null;
-    body.assigned_to_id = selectedId(form.elements.assigned_to_id, assignees) ?? null;
-    if (!task) body.project_id = projectId;
-    if (body.deadline === originalDeadline) delete body.deadline;
-    else body.deadline = body.deadline ? new Date(body.deadline).toISOString() : null;
-    await api(task ? `/tasks/${task.id}` : "/tasks", {
-      method: task ? "PATCH" : "POST", body,
-    });
+    if (body.deadline === localDateTime(task?.deadline)) {
+      delete body.deadline;
+    } else {
+      body.deadline = body.deadline ? new Date(body.deadline).toISOString() : null;
+    }
+
+    if (task) {
+      await api(`/tasks/${task.id}`, { method: "PATCH", body });
+    } else {
+      body.project_id = projectId;
+      await api("/tasks", { method: "POST", body });
+    }
     await showProjects(projectId);
   }, task ? "Задача сохранена." : "Задача создана.");
 }
@@ -292,8 +289,7 @@ function renderTasks(project, tasks, assignees, manage) {
   const details = document.getElementById("create-task");
   details.open = false;
   details.hidden = !manage;
-  details.querySelector("form")?.remove();
-  if (manage) details.append(buildTaskForm(project.id, null, assignees));
+  if (manage) fillTaskForm(createTaskForm, assignees);
 
   if (taskFilterProjectId !== project.id) resetProjectFilters();
   taskFilterProjectId = project.id;
@@ -324,7 +320,10 @@ function renderTasks(project, tasks, assignees, manage) {
     }
     if (manage) {
       const remove = editAction.querySelector("button");
-      remove.before(buildTaskForm(project.id, task, assignees));
+      const form = document.getElementById("task-form-template").content.firstElementChild.cloneNode(true);
+      fillTaskForm(form, assignees, task);
+      form.addEventListener("submit", (event) => saveTask(event, task));
+      remove.before(form);
       remove.addEventListener("click", () => deleteTask(task));
     } else {
       editAction.remove();
@@ -353,21 +352,24 @@ function resetProjectFilters() {
 }
 
 function filterTasks() {
-  const rows = document.getElementById("task-rows");
-  const filtered = [];
+  let visibleCount = 0;
   for (const { task, row } of taskRows) {
-    if (statusFilter.value && task.status !== statusFilter.value) continue;
-    if (priorityFilter.value && task.priority !== priorityFilter.value) continue;
-    if (assigneeFilter.value && String(task.assigned_to_id ?? "none") !== assigneeFilter.value) continue;
-    filtered.push(row);
+    const matchesStatus = !statusFilter.value || task.status === statusFilter.value;
+    const matchesPriority = !priorityFilter.value || task.priority === priorityFilter.value;
+    const assignee = String(task.assigned_to_id ?? "none");
+    const matchesAssignee = !assigneeFilter.value || assignee === assigneeFilter.value;
+    row.hidden = !(matchesStatus && matchesPriority && matchesAssignee);
+    if (!row.hidden) visibleCount++;
   }
-  rows.replaceChildren(...filtered);
   const empty = taskRows.length ? "Нет задач, подходящих под фильтры." : "В проекте пока нет задач.";
-  showEmptyTable(taskPanel, filtered.length ? "" : empty);
+  showEmptyTable(taskPanel, visibleCount ? "" : empty);
 }
 
-fillOptions(statusFilter, [["", "Все статусы"], ...Object.entries(statuses)]);
-fillOptions(priorityFilter, [["", "Все приоритеты"], ...Object.entries(priorities)]);
-projectSelect.addEventListener("change", () => run(() => showProjects(selectedId(projectSelect, projects))));
+projectSelect.addEventListener("change", () => run(() => showProjects(Number(projectSelect.value))));
+createProjectForm.addEventListener("submit", createProject);
+editProjectForm.addEventListener("submit", saveProject);
+transferForm.addEventListener("submit", transferProject);
+memberForm.addEventListener("submit", addMember);
+createTaskForm.addEventListener("submit", (event) => saveTask(event));
 document.getElementById("delete-project").addEventListener("click", deleteProject);
 document.getElementById("task-filters").addEventListener("change", filterTasks);

@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from backend.api.auth import get_current_user
-from backend.api.dependencies import apply_changes, get_or_404, get_session
+from backend.api.dependencies import get_session
 from backend.api.schemas import (
     MAX_ID,
     MemberCreate,
@@ -26,36 +26,34 @@ def can_manage_project(user: User, project: Project) -> bool:
 
 
 def project_for_access(
-    session: Session,
-    actor: User,
-    project_id: int,
-    *,
-    manage: bool = False,
-    lock: bool = False,
+    session: Session, actor: User, project_id: int, *, lock: bool = False
 ) -> Project:
-    project = get_or_404(session, Project, project_id, "Project not found.", lock=lock)
+    project = session.get(Project, project_id, with_for_update=lock)
+    if project is None:
+        raise HTTPException(404, "Project not found.")
     if can_manage_project(actor, project):
         return project
     if session.get(ProjectMember, (project_id, actor.id)) is None:
         raise HTTPException(404, "Project not found.")
-    if manage:
+    return project
+
+
+def project_for_edit(session: Session, actor: User, project_id: int) -> Project:
+    # Keep the manager unchanged while a request edits project data.
+    project = project_for_access(session, actor, project_id, lock=True)
+    if not can_manage_project(actor, project):
         raise HTTPException(403, "Project management access required.")
     return project
 
 
-def validate_manager(
-    session: Session, manager_id: int, *, transfer: bool = False
-) -> None:
-    # Coordinate with role changes while checking who may lead a project.
-    manager = get_or_404(
-        session, User, manager_id, "Project manager not found.", lock=True
+def get_project_manager(session: Session, manager_id: int) -> User:
+    # This lock also stops a simultaneous role change until the project is saved.
+    manager = session.get(
+        User, manager_id, with_for_update=True, populate_existing=True
     )
-    if transfer and manager.role != "manager":
-        raise HTTPException(422, "The new project manager must have the manager role.")
-    if manager.role not in {"admin", "manager"}:
-        raise HTTPException(
-            422, "The project manager must have a manager or admin role."
-        )
+    if manager is None:
+        raise HTTPException(404, "Project manager not found.")
+    return manager
 
 
 @router.post("", response_model=ProjectRead, status_code=201)
@@ -68,7 +66,9 @@ def create_project(
         actor.role != "manager" or body.manager_id != actor.id
     ):
         raise HTTPException(403, "Managers can only create projects they lead.")
-    validate_manager(session, body.manager_id)
+    manager = get_project_manager(session, body.manager_id)
+    if manager.role not in {"admin", "manager"}:
+        raise HTTPException(422, "The project manager must have a manager or admin role.")
     project = Project(**body.model_dump())
     session.add(project)
     session.commit()
@@ -104,11 +104,17 @@ def update_project(
     session: Session = Depends(get_session),
     actor: User = Depends(get_current_user),
 ) -> Project:
-    project = project_for_access(session, actor, project_id, manage=True, lock=True)
-    changes = body.model_dump(exclude_unset=True)
+    project = project_for_edit(session, actor, project_id)
     if body.manager_id is not None and body.manager_id != project.manager_id:
-        validate_manager(session, body.manager_id, transfer=True)
-    apply_changes(project, changes)
+        manager = get_project_manager(session, body.manager_id)
+        if manager.role != "manager":
+            raise HTTPException(422, "The new project manager must have the manager role.")
+        # The database adds the new manager to the project's members.
+        project.manager_id = manager.id
+    if body.name is not None:
+        project.name = body.name
+    if "description" in body.model_fields_set:
+        project.description = body.description
     session.commit()
     return project
 
@@ -119,7 +125,7 @@ def delete_project(
     session: Session = Depends(get_session),
     actor: User = Depends(get_current_user),
 ) -> None:
-    project = project_for_access(session, actor, project_id, manage=True, lock=True)
+    project = project_for_edit(session, actor, project_id)
     session.delete(project)
     session.commit()
 
@@ -147,8 +153,10 @@ def add_member(
     session: Session = Depends(get_session),
     actor: User = Depends(get_current_user),
 ) -> ProjectMember:
-    project_for_access(session, actor, project_id, manage=True, lock=True)
-    user = get_or_404(session, User, body.user_id, "User not found.")
+    project_for_edit(session, actor, project_id)
+    user = session.get(User, body.user_id)
+    if user is None:
+        raise HTTPException(404, "User not found.")
     member = ProjectMember(project_id=project_id, user=user)
     session.add(member)
     session.commit()
@@ -162,11 +170,11 @@ def remove_member(
     session: Session = Depends(get_session),
     actor: User = Depends(get_current_user),
 ) -> None:
-    project = project_for_access(session, actor, project_id, manage=True, lock=True)
+    project = project_for_edit(session, actor, project_id)
     if user_id == project.manager_id:
         raise HTTPException(409, "The project manager must remain a member.")
-    member = get_or_404(
-        session, ProjectMember, (project_id, user_id), "Project member not found."
-    )
+    member = session.get(ProjectMember, (project_id, user_id))
+    if member is None:
+        raise HTTPException(404, "Project member not found.")
     session.delete(member)
     session.commit()

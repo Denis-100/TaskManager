@@ -3,15 +3,10 @@ from datetime import UTC, datetime, timedelta
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from backend.api.dependencies import (
-    apply_changes,
-    delete_account,
-    get_session,
-    unauthorized,
-)
+from backend.api.dependencies import get_session
 from backend.api.schemas import (
     MAX_ID,
     AccessToken,
@@ -21,12 +16,16 @@ from backend.api.schemas import (
     UserCreate,
     UserRead,
 )
-from backend.db.models import User
+from backend.db.models import Project, User
 from backend.db.passwords import hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 bearer = HTTPBearer(bearerFormat="JWT", auto_error=False)
 ALGORITHM = "HS256"
+
+
+def unauthorized(detail: str = "Invalid or missing access token.") -> HTTPException:
+    return HTTPException(401, detail, headers={"WWW-Authenticate": "Bearer"})
 
 
 def get_current_user(
@@ -47,7 +46,9 @@ def get_current_user(
     except (jwt.InvalidTokenError, ValueError):
         raise unauthorized() from None
 
-    user = session.get(User, user_id) if 0 < user_id <= MAX_ID else None
+    if not 0 < user_id <= MAX_ID:
+        raise unauthorized()
+    user = session.get(User, user_id)
     if user is None:
         raise unauthorized()
     return user
@@ -61,7 +62,10 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
 
 def create_account(body: UserCreate, session: Session) -> User:
     user = User(
-        **body.model_dump(exclude={"password"}),
+        login=body.login,
+        first_name=body.first_name,
+        last_name=body.last_name,
+        email=body.email,
         password_hash=hash_password(body.password.get_secret_value()),
     )
     session.add(user)
@@ -112,9 +116,50 @@ def update_me(
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> User:
-    apply_changes(user, body.model_dump(exclude_unset=True))
+    if body.first_name is not None:
+        user.first_name = body.first_name
+    if body.last_name is not None:
+        user.last_name = body.last_name
+    if "email" in body.model_fields_set:
+        user.email = body.email
     session.commit()
     return user
+
+
+def user_manages_projects(session: Session, user_id: int) -> bool:
+    project_id = session.scalar(
+        select(Project.id).where(Project.manager_id == user_id).limit(1)
+    )
+    return project_id is not None
+
+
+def delete_account(session: Session, actor: User, user_id: int) -> None:
+    # Serialize account deletion so concurrent requests cannot remove both admins.
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext('taskmanager.delete_account'))")
+    )
+    current_actor = session.get(User, actor.id, populate_existing=True)
+    if current_actor is None:
+        raise unauthorized()
+    if user_id != actor.id and current_actor.role != "admin":
+        raise HTTPException(403, "Administrator access required.")
+
+    user = session.get(User, user_id, with_for_update=True, populate_existing=True)
+    if user is None:
+        raise HTTPException(404, "User not found.")
+    if user.role == "admin":
+        admins = session.scalar(
+            select(func.count()).select_from(User).where(User.role == "admin")
+        )
+        if admins <= 1:
+            raise HTTPException(403, "The last administrator cannot be deleted.")
+    if user_manages_projects(session, user_id):
+        raise HTTPException(
+            409, "Reassign the user's projects before deleting the user."
+        )
+
+    session.delete(user)
+    session.commit()
 
 
 @router.delete("/me", status_code=204)
@@ -134,11 +179,11 @@ def change_password(
     user = session.get(User, user.id, with_for_update=True, populate_existing=True)
     if user is None:
         raise unauthorized()
-    old = body.old_password.get_secret_value()
-    new = body.new_password.get_secret_value()
-    if not verify_password(old, user.password_hash):
+    old_password = body.old_password.get_secret_value()
+    new_password = body.new_password.get_secret_value()
+    if not verify_password(old_password, user.password_hash):
         raise HTTPException(403, "Incorrect current password.")
-    if old == new:
+    if old_password == new_password:
         raise HTTPException(422, "Choose a different password.")
-    user.password_hash = hash_password(new)
+    user.password_hash = hash_password(new_password)
     session.commit()

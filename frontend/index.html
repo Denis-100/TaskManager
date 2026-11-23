@@ -54,6 +54,15 @@
             <label class="project-picker">Выбранный проект <select id="project-select" name="project"></select></label>
             <details id="create-project" class="primary-action">
               <summary>Новый проект</summary>
+              <form id="create-project-form">
+                <label>Название <input name="name" required maxlength="200"></label>
+                <label>Описание <textarea name="description"></textarea></label>
+                <div class="user-picker">
+                  <label>Поиск по ФИО или логину <input type="search"></label>
+                  <label>Руководитель <select name="manager_id" required></select></label>
+                </div>
+                <button type="submit">Создать проект</button>
+              </form>
             </details>
           </div>
           <p id="no-projects" hidden>Доступных проектов пока нет.</p>
@@ -63,6 +72,11 @@
             <p id="project-description" class="description"></p>
             <details id="edit-project" name="project-actions">
               <summary>Редактировать проект</summary>
+              <form id="edit-project-form">
+                <label>Название <input name="name" required maxlength="200"></label>
+                <label>Описание <textarea name="description"></textarea></label>
+                <button type="submit">Сохранить проект</button>
+              </form>
               <button id="delete-project" class="danger" type="button">Удалить проект</button>
             </details>
             <details id="transfer-project" name="project-actions">
@@ -83,11 +97,31 @@
             <h3>Задачи</h3>
             <details id="create-task" class="primary-action">
               <summary>Новая задача</summary>
+              <form id="create-task-form">
+                <label>Название задачи <input name="title" required maxlength="200"></label>
+                <label>Описание <textarea name="description"></textarea></label>
+                <div class="user-picker">
+                  <label>Поиск по ФИО или логину <input type="search"></label>
+                  <label>Исполнитель <select name="assigned_to_id"></select></label>
+                </div>
+                <label>Статус <select name="status"></select></label>
+                <label>Приоритет <select name="priority"></select></label>
+                <label>Дедлайн (местное время) <input name="deadline" type="datetime-local"></label>
+                <button type="submit">Создать задачу</button>
+              </form>
             </details>
           </div>
           <div id="task-filters" class="filters">
-            <label>Статус <select id="filter-status"><option value="">Все статусы</option></select></label>
-            <label>Приоритет <select id="filter-priority"><option value="">Все приоритеты</option></select></label>
+            <label>Статус <select id="filter-status"><option value="">Все статусы</option>
+              <option value="todo">К выполнению</option>
+              <option value="in_progress">В работе</option>
+              <option value="done">Готово</option>
+            </select></label>
+            <label>Приоритет <select id="filter-priority"><option value="">Все приоритеты</option>
+              <option value="low">Низкий</option>
+              <option value="medium">Средний</option>
+              <option value="high">Высокий</option>
+            </select></label>
             <label>Исполнитель <select id="filter-assignee">
               <option value="">Все исполнители</option>
               <option value="none">Без исполнителя</option>
@@ -116,7 +150,11 @@
               <form id="member-form">
                 <div class="user-picker">
                   <label>Поиск по ФИО или логину <input type="search"></label>
-                  <label>Роль <select name="filter_role"><option value="">Все роли</option></select></label>
+                  <label>Роль <select name="filter_role"><option value="">Все роли</option>
+                    <option value="admin">Администратор</option>
+                    <option value="manager">Руководитель</option>
+                    <option value="user">Участник</option>
+                  </select></label>
                   <label>Пользователь <select name="user_id" required></select></label>
                 </div>
                 <button type="submit">Добавить участника</button>
@@ -221,17 +259,6 @@
       <button type="button" class="danger">Удалить пользователя</button>
     </details>
   </template>
-  <template id="project-form-template">
-    <form>
-      <label>Название <input name="name" required maxlength="200"></label>
-      <label>Описание <textarea name="description"></textarea></label>
-      <div class="user-picker">
-        <label>Поиск по ФИО или логину <input type="search"></label>
-        <label>Руководитель <select name="manager_id" required></select></label>
-      </div>
-      <button type="submit"></button>
-    </form>
-  </template>
   <template id="task-form-template">
     <form>
       <label>Название задачи <input name="title" required maxlength="200"></label>
@@ -243,7 +270,7 @@
       <label>Статус <select name="status"></select></label>
       <label>Приоритет <select name="priority"></select></label>
       <label>Дедлайн (местное время) <input name="deadline" type="datetime-local"></label>
-      <button type="submit"></button>
+      <button type="submit">Сохранить задачу</button>
     </form>
   </template>
   <template id="task-row-template">

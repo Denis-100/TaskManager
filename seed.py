@@ -54,17 +54,17 @@ def seed_database(engine: Engine) -> bool:
         ) or session.scalar(select(Project.id).where(Project.name.in_(names)).limit(1)):
             return False
 
-        users = {
-            login: User(
+        users = {}
+        for login, first_name, last_name, role in ACCOUNTS:
+            user = User(
                 login=login,
                 first_name=first_name,
                 last_name=last_name,
                 role=role,
                 password_hash=hash_password(PASSWORD),
             )
-            for login, first_name, last_name, role in ACCOUNTS
-        }
-        session.add_all(users.values())
+            session.add(user)
+            users[login] = user
         session.flush()
 
         now = datetime.now(UTC).replace(microsecond=0)
@@ -75,22 +75,22 @@ def seed_database(engine: Engine) -> bool:
             session.add(project)
             session.flush()
             # PostgreSQL already adds the manager to the team.
-            session.add_all(
-                ProjectMember(project_id=project.id, user_id=users[login].id)
-                for login in members
-            )
+            for login in members:
+                session.add(ProjectMember(project_id=project.id, user_id=users[login].id))
             session.flush()
-            session.add_all(
-                Task(
+
+            for title, assignee, status, priority, days in tasks:
+                task = Task(
                     project_id=project.id,
                     title=title,
-                    assigned_to_id=users[assignee].id if assignee else None,
                     status=status,
                     priority=priority,
-                    deadline=now + timedelta(days=days) if days is not None else None,
                 )
-                for title, assignee, status, priority, days in tasks
-            )
+                if assignee is not None:
+                    task.assigned_to_id = users[assignee].id
+                if days is not None:
+                    task.deadline = now + timedelta(days=days)
+                session.add(task)
         return True
 
 

@@ -20,19 +20,26 @@ FRONTEND_DIR = ROOT / "frontend"
 def create_app(url: URL | None = None, jwt_secret: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        config = load_config() if url is None or jwt_secret is None else {}
-        app.state.jwt_secret = jwt_secret or config["jwt_secret"]
-        engine = create_engine(url or database_url(config), hide_parameters=True)
+        database = url
+        secret = jwt_secret
+        if database is None or secret is None:
+            config = load_config()
+            if database is None:
+                database = database_url(config)
+            if secret is None:
+                secret = config["jwt_secret"]
+
+        engine = create_engine(database, hide_parameters=True)
+        app.state.jwt_secret = secret
         try:
-            try:
-                initialize_database(engine)
-            except OperationalError:
-                raise RuntimeError(
-                    "Не удалось подключиться к PostgreSQL. Проверьте запуск сервера "
-                    "и настройки в config.local.json."
-                ) from None
+            initialize_database(engine)
             app.state.session_factory = sessionmaker(engine, expire_on_commit=False)
             yield
+        except OperationalError:
+            raise RuntimeError(
+                "Не удалось подключиться к PostgreSQL. Проверьте запуск сервера "
+                "и настройки в config.local.json."
+            ) from None
         finally:
             engine.dispose()
 

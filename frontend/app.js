@@ -43,12 +43,9 @@ async function api(path, { method = "GET", body, authenticated = true } = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
-  // Preserve PostgreSQL bigint IDs beyond JavaScript's safe integer range.
-  const requestBody = JSON.stringify(body, (_, value) =>
-    typeof value === "bigint" ? JSON.rawJSON(String(value)) : value);
   let response;
   try {
-    response = await fetch(path, { method, headers, body: requestBody });
+    response = await fetch(path, { method, headers, body: JSON.stringify(body) });
   } catch {
     throw new Error("Сервер недоступен. Повторите действие.");
   }
@@ -59,15 +56,10 @@ async function api(path, { method = "GET", body, authenticated = true } = {}) {
   }
   if (response.status === 204) return;
 
-  let data = null;
-  if (response.headers.get("content-type")?.includes("application/json")) {
-    data = JSON.parse(await response.text(), (_, value, context) => {
-      if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
-        return BigInt(context.source);
-      }
-      return value;
-    });
+  if (!response.headers.get("content-type")?.includes("application/json")) {
+    throw new Error(`Ошибка HTTP ${response.status}.`);
   }
+  const data = await response.json();
   if (!response.ok) {
     const detail = data?.detail;
     const explanation = Array.isArray(detail)
@@ -86,7 +78,15 @@ async function api(path, { method = "GET", body, authenticated = true } = {}) {
     };
     throw new Error(translated[explanation] || explanation || `Ошибка HTTP ${response.status}.`);
   }
-  if (data === null) throw new Error("Сервер вернул неожиданный ответ.");
+  // Stop before a rounded ID can point to the wrong record.
+  for (const item of Array.isArray(data) ? data : [data]) {
+    const ids = [item.id, item.project_id, item.manager_id, item.user_id, item.assigned_to_id];
+    for (const id of ids) {
+      if (id != null && !Number.isSafeInteger(id)) {
+        throw new Error("Идентификатор записи слишком велик для браузера.");
+      }
+    }
+  }
   return data;
 }
 
@@ -190,7 +190,9 @@ function register(event) {
 }
 
 function showProfile() {
-  document.querySelectorAll("#profile-view details").forEach((details) => { details.open = false; });
+  for (const details of document.querySelectorAll("#profile-view details")) {
+    details.open = false;
+  }
   passwordForm.reset();
   profileForm.elements.first_name.value = user.first_name;
   profileForm.elements.last_name.value = user.last_name;

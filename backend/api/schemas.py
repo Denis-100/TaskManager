@@ -16,14 +16,14 @@ TaskStatus = Literal["todo", "in_progress", "done"]
 Priority = Literal["low", "medium", "high"]
 
 
-def validate_text(value: str) -> str:
+def check_text(value: str) -> None:
     if "\x00" in value:
         raise ValueError("Text must not contain a null character.")
+    # JSON escape sequences can produce a string that cannot be sent to PostgreSQL.
     try:
         value.encode("utf-8")
     except UnicodeEncodeError:
-        raise ValueError("Text must be valid Unicode.") from None
-    return value
+        raise ValueError("Text must be valid UTF-8.") from None
 
 
 class RequestBody(BaseModel):
@@ -46,25 +46,19 @@ class RequestBody(BaseModel):
         return value
 
     @field_validator(
-        "login",
-        "first_name",
-        "last_name",
-        "email",
-        "name",
-        "title",
-        "description",
+        "login", "first_name", "last_name", "email", "name", "title", "description",
         check_fields=False,
     )
     @classmethod
-    def check_text(cls, value):
+    def check_database_text(cls, value: str | None) -> str | None:
         if value is not None:
-            validate_text(value)
+            check_text(value)
         return value
 
     @field_validator("password", "old_password", "new_password", check_fields=False)
     @classmethod
-    def check_password_text(cls, value: SecretStr) -> SecretStr:
-        validate_text(value.get_secret_value())
+    def check_password(cls, value: SecretStr) -> SecretStr:
+        check_text(value.get_secret_value())
         return value
 
 

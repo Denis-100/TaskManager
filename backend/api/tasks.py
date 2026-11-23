@@ -5,8 +5,12 @@ from sqlalchemy import Select, or_, select
 from sqlalchemy.orm import Session
 
 from backend.api.auth import get_current_user
-from backend.api.dependencies import apply_changes, get_or_404, get_session
-from backend.api.projects import can_manage_project, project_for_access
+from backend.api.dependencies import get_session
+from backend.api.projects import (
+    can_manage_project,
+    project_for_access,
+    project_for_edit,
+)
 from backend.api.schemas import MAX_ID, TaskCreate, TaskRead, TaskUpdate
 from backend.db.models import Project, Task, User
 
@@ -26,13 +30,16 @@ def visible_tasks(actor: User) -> Select:
 
 def task_for_change(session: Session, actor: User, task_id: int) -> tuple[Task, bool]:
     task = find_visible_task(session, actor, task_id)
-    # Keep the same lock order as membership changes: project, then task.
     project = project_for_access(session, actor, task.project_id, lock=True)
-    task = get_or_404(session, Task, task_id, "Task not found.", lock=True)
-    manage = can_manage_project(actor, project)
-    if not manage and task.assigned_to_id != actor.id:
+
+    # Recheck the assignment: removing a user can unassign the task in PostgreSQL.
+    task = session.get(Task, task_id, with_for_update=True, populate_existing=True)
+    if task is None:
         raise HTTPException(404, "Task not found.")
-    return task, manage
+    can_manage = can_manage_project(actor, project)
+    if not can_manage and task.assigned_to_id != actor.id:
+        raise HTTPException(404, "Task not found.")
+    return task, can_manage
 
 
 @router.post("", response_model=TaskRead, status_code=201)
@@ -41,7 +48,7 @@ def create_task(
     session: Session = Depends(get_session),
     actor: User = Depends(get_current_user),
 ) -> Task:
-    project_for_access(session, actor, body.project_id, manage=True, lock=True)
+    project_for_edit(session, actor, body.project_id)
     task = Task(**body.model_dump(exclude_unset=True))
     session.add(task)
     session.commit()
@@ -90,7 +97,8 @@ def update_task(
         raise HTTPException(
             403, "You can only change the status of a task assigned to you."
         )
-    apply_changes(task, changes)
+    for field, value in changes.items():
+        setattr(task, field, value)
     session.commit()
     return task
 
