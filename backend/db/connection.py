@@ -1,4 +1,4 @@
-from sqlalchemy import func, inspect, select
+from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -7,12 +7,6 @@ from backend.db.passwords import hash_password
 
 
 def initialize_database(engine: Engine) -> None:
-    if inspect(engine).has_table("alembic_version"):
-        raise RuntimeError(
-            "Обновите старую схему через pgAdmin. "
-            "Порядок действий для upgrade_database.sql описан в README."
-        )
-
     Base.metadata.create_all(engine)
 
     with Session(engine) as session:
