@@ -130,8 +130,15 @@ def update_user(
             )
         user.role = body.role
 
-    for field, value in body.model_dump(exclude_unset=True, exclude={"role"}).items():
-        setattr(user, field, value)
+    if body.login is not None:
+        user.login = body.login
+    if body.first_name is not None:
+        user.first_name = body.first_name
+    if body.last_name is not None:
+        user.last_name = body.last_name
+    if "email" in body.model_fields_set:
+        user.email = body.email
+
     session.commit()
     return user
 

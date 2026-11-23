@@ -38,19 +38,30 @@ function setupUserPicker(form, select, people, selected, emptyLabel) {
 
   function updateOptions(selectedValue) {
     const terms = search.value.toLocaleLowerCase().trim().split(/\s+/);
-    const matches = people.filter((person) => {
-      if (roleFilter?.value && person.role !== roleFilter.value) return false;
+    const matches = [];
+    let selectedPerson = null;
+
+    for (const person of people) {
+      if (roleFilter?.value && person.role !== roleFilter.value) continue;
+
       const name = userName(person).toLocaleLowerCase();
+      let matchesSearch = true;
       for (const term of terms) {
-        if (!name.includes(term)) return false;
+        if (!name.includes(term)) {
+          matchesSearch = false;
+          break;
+        }
       }
-      return true;
-    });
-    if (emptyLabel) {
-      // Keep the current assignee selected while searching for a replacement.
-      const current = people.find((person) => String(person.id) === String(selectedValue));
-      if (current && !matches.includes(current)) matches.unshift(current);
+
+      if (matchesSearch) {
+        matches.push(person);
+      } else if (emptyLabel && String(person.id) === String(selectedValue)) {
+        selectedPerson = person;
+      }
     }
+
+    // Keep an assignee selected while the user searches for a replacement.
+    if (selectedPerson) matches.unshift(selectedPerson);
     const placeholder = emptyLabel || (matches.length ? "Выберите пользователя" : "Нет подходящих пользователей");
     fillOptions(select, [["", placeholder], ...personOptions(matches)], selectedValue);
   }
@@ -232,33 +243,54 @@ function fillTaskForm(form, assignees, task) {
   form.elements.title.value = task?.title ?? "";
   form.elements.description.value = task?.description ?? "";
   form.elements.deadline.value = localDateTime(task?.deadline);
-  fillOptions(form.elements.status, Object.entries(statuses), task?.status ?? "todo");
-  fillOptions(form.elements.priority, Object.entries(priorities), task?.priority ?? "medium");
+  form.elements.status.value = task?.status ?? "todo";
+  form.elements.priority.value = task?.priority ?? "medium";
   setupUserPicker(form, form.elements.assigned_to_id, assignees, task?.assigned_to_id, "Без исполнителя");
 }
 
-function saveTask(event, task) {
+function readTaskForm(form) {
+  const assignee = form.elements.assigned_to_id.value;
+  return {
+    title: form.elements.title.value,
+    description: form.elements.description.value || null,
+    assigned_to_id: assignee ? Number(assignee) : null,
+    status: form.elements.status.value,
+    priority: form.elements.priority.value,
+  };
+}
+
+function createTask(event) {
   event.preventDefault();
   const projectId = currentProject.id;
-  const body = formValues(event.currentTarget);
-  body.description = body.description || null;
-  body.assigned_to_id = body.assigned_to_id ? Number(body.assigned_to_id) : null;
+  const form = event.currentTarget;
 
   run(async () => {
-    if (body.deadline === localDateTime(task?.deadline)) {
-      delete body.deadline;
-    } else {
-      body.deadline = body.deadline ? new Date(body.deadline).toISOString() : null;
+    const body = readTaskForm(form);
+    body.project_id = projectId;
+    const deadline = form.elements.deadline.value;
+    if (deadline) body.deadline = new Date(deadline).toISOString();
+
+    await api("/tasks", { method: "POST", body });
+    await showProjects(projectId);
+  }, "Задача создана.");
+}
+
+function updateTask(event, task) {
+  event.preventDefault();
+  const form = event.currentTarget;
+
+  run(async () => {
+    const body = readTaskForm(form);
+    const deadline = form.elements.deadline.value;
+
+    // An unchanged field preserves the original deadline, including seconds.
+    if (deadline !== localDateTime(task.deadline)) {
+      body.deadline = deadline ? new Date(deadline).toISOString() : null;
     }
 
-    if (task) {
-      await api(`/tasks/${task.id}`, { method: "PATCH", body });
-    } else {
-      body.project_id = projectId;
-      await api("/tasks", { method: "POST", body });
-    }
-    await showProjects(projectId);
-  }, task ? "Задача сохранена." : "Задача создана.");
+    await api(`/tasks/${task.id}`, { method: "PATCH", body });
+    await showProjects(task.project_id);
+  }, "Задача сохранена.");
 }
 
 function updateTaskStatus(event, task) {
@@ -307,21 +339,22 @@ function renderTasks(tasks, assignees, manage) {
     else description.remove();
 
     const actions = content.querySelector(".task-actions");
-    const [statusAction, editAction] = actions.querySelectorAll("details");
+    const statusAction = actions.querySelector(".change-task-status");
+    const editAction = actions.querySelector(".edit-task");
     if (manage || task.assigned_to_id === user.id) {
       const statusForm = statusAction.querySelector("form");
-      fillOptions(statusForm.elements.status, Object.entries(statuses), task.status);
+      statusForm.elements.status.value = task.status;
       statusForm.addEventListener("submit", (event) => updateTaskStatus(event, task));
     } else {
       statusAction.remove();
     }
     if (manage) {
-      const remove = editAction.querySelector("button");
-      const form = document.getElementById("task-form-template").content.firstElementChild.cloneNode(true);
+      const form = editAction.querySelector("form");
       fillTaskForm(form, assignees, task);
-      form.addEventListener("submit", (event) => saveTask(event, task));
-      remove.before(form);
-      remove.addEventListener("click", () => deleteTask(task));
+      form.addEventListener("submit", (event) => updateTask(event, task));
+
+      const deleteButton = editAction.querySelector(".danger");
+      deleteButton.addEventListener("click", () => deleteTask(task));
     } else {
       editAction.remove();
     }
@@ -368,6 +401,6 @@ createProjectForm.addEventListener("submit", createProject);
 editProjectForm.addEventListener("submit", saveProject);
 transferForm.addEventListener("submit", transferProject);
 memberForm.addEventListener("submit", addMember);
-createTaskForm.addEventListener("submit", (event) => saveTask(event));
+createTaskForm.addEventListener("submit", createTask);
 document.getElementById("delete-project").addEventListener("click", deleteProject);
 document.getElementById("task-filters").addEventListener("change", filterTasks);

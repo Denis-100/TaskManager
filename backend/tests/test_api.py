@@ -163,7 +163,11 @@ def test_project_members_tasks_and_roles(client, sign_in, admin):
         project_id
     ]
 
-    task_data = {"project_id": project_id, "title": "First task"}
+    task_data = {
+        "project_id": project_id,
+        "title": "First task",
+        "description": "Original description",
+    }
     invalid = client.post(
         "/tasks", json={**task_data, "assigned_to_id": outsider_id}, headers=lead
     )
@@ -199,12 +203,16 @@ def test_project_members_tasks_and_roles(client, sign_in, admin):
         == "done"
     )
     assert client.delete(task_path, headers=member).status_code == 403
-    assert (
-        client.patch(task_path, json={"priority": "high"}, headers=lead).json()[
-            "priority"
-        ]
-        == "high"
-    )
+    response = client.patch(task_path, json={"priority": "high"}, headers=lead)
+    assert response.status_code == 200
+    updated = response.json()
+    assert updated["priority"] == "high"
+    assert updated["description"] == "Original description"
+    assert updated["assigned_to_id"] == member_id
+
+    response = client.patch(task_path, json={"description": None}, headers=lead)
+    assert response.status_code == 200
+    assert response.json()["description"] is None
 
     assert client.delete(f"{members}/{member_id}", headers=lead).status_code == 204
     assert client.get(task_path, headers=lead).json()["assigned_to_id"] is None

@@ -47,8 +47,10 @@ def create_app(url: URL | None = None, jwt_secret: str | None = None) -> FastAPI
     app.add_exception_handler(RequestValidationError, validation_error)
     app.add_exception_handler(IntegrityError, integrity_error)
 
-    for router in (auth.router, users.router, projects.router, tasks.router):
-        app.include_router(router)
+    app.include_router(auth.router)
+    app.include_router(users.router)
+    app.include_router(projects.router)
+    app.include_router(tasks.router)
     app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="frontend")
 
     @app.get("/", include_in_schema=False)

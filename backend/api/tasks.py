@@ -10,6 +10,7 @@ from backend.api.projects import (
     can_manage_project,
     project_for_access,
     project_for_edit,
+    project_for_update,
 )
 from backend.api.schemas import MAX_ID, TaskCreate, TaskRead, TaskUpdate
 from backend.db.models import Project, ProjectMember, Task, User
@@ -29,15 +30,18 @@ def visible_tasks(actor: User):
 
 
 def check_assignee(session: Session, project_id: int, user_id: int | None) -> None:
-    if user_id is not None and session.get(ProjectMember, (project_id, user_id)) is None:
+    if user_id is None:
+        return
+    member = session.get(ProjectMember, (project_id, user_id))
+    if member is None:
         raise HTTPException(422, "The assignee must be a member of the project.")
 
 
-def task_for_change(session: Session, actor: User, task_id: int) -> tuple[Task, bool]:
+def task_for_update(session: Session, actor: User, task_id: int) -> tuple[Task, bool]:
     task = find_visible_task(session, actor, task_id)
-    project = project_for_access(session, actor, task.project_id, lock=True)
+    project = project_for_update(session, actor, task.project_id)
 
-    # Recheck the assignment: removing a user can unassign the task in PostgreSQL.
+    # Reload the task after locking the project. Its assignee may have changed.
     task = session.get(Task, task_id, with_for_update=True, populate_existing=True)
     if task is None:
         raise HTTPException(404, "Task not found.")
@@ -55,7 +59,15 @@ def create_task(
 ) -> Task:
     project_for_edit(session, actor, body.project_id)
     check_assignee(session, body.project_id, body.assigned_to_id)
-    task = Task(**body.model_dump(exclude_unset=True))
+    task = Task(
+        project_id=body.project_id,
+        title=body.title,
+        description=body.description,
+        assigned_to_id=body.assigned_to_id,
+        status=body.status,
+        priority=body.priority,
+        deadline=body.deadline,
+    )
     session.add(task)
     session.commit()
     return task
@@ -97,16 +109,26 @@ def update_task(
     session: Session = Depends(get_session),
     actor: User = Depends(get_current_user),
 ) -> Task:
-    task, manage = task_for_change(session, actor, task_id)
-    changes = body.model_dump(exclude_unset=True)
-    if not manage and changes.keys() != {"status"}:
+    task, can_manage = task_for_update(session, actor, task_id)
+    sent_fields = body.model_fields_set
+    if not can_manage and sent_fields != {"status"}:
         raise HTTPException(
             403, "You can only change the status of a task assigned to you."
         )
-    if "assigned_to_id" in changes:
+    if body.title is not None:
+        task.title = body.title
+    if "description" in sent_fields:
+        task.description = body.description
+    if "assigned_to_id" in sent_fields:
         check_assignee(session, task.project_id, body.assigned_to_id)
-    for field, value in changes.items():
-        setattr(task, field, value)
+        task.assigned_to_id = body.assigned_to_id
+    if body.status is not None:
+        task.status = body.status
+    if body.priority is not None:
+        task.priority = body.priority
+    if "deadline" in sent_fields:
+        task.deadline = body.deadline
+
     session.commit()
     return task
 
@@ -117,8 +139,8 @@ def delete_task(
     session: Session = Depends(get_session),
     actor: User = Depends(get_current_user),
 ) -> None:
-    task, manage = task_for_change(session, actor, task_id)
-    if not manage:
+    task, can_manage = task_for_update(session, actor, task_id)
+    if not can_manage:
         raise HTTPException(403, "Project management access required.")
     session.delete(task)
     session.commit()

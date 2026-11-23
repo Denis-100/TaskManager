@@ -17,39 +17,82 @@ ACCOUNTS = (
     ("demo_maria", "Мария", "Смирнова", "user"),
     ("demo_oleg", "Олег", "Волков", "user"),
 )
-PROJECTS = (
-    (
-        "Демо: Сайт команды",
-        "Подготовить небольшой сайт о команде.",
-        "demo_anna",
-        ("demo_ivan", "demo_maria"),
-        (
-            ("Подготовить макет", "demo_maria", "done", "medium", -2),
-            ("Сверстать главную страницу", "demo_ivan", "in_progress", "high", 3),
-            ("Проверить ссылки", None, "todo", "low", 7),
-        ),
-    ),
-    (
-        "Демо: Учебная презентация",
-        "Подготовить материалы для защиты учебного проекта.",
-        "demo_max",
-        ("demo_maria", "demo_oleg"),
-        (
-            ("Собрать материалы", "demo_oleg", "done", "low", -5),
-            ("Подготовить слайды", "demo_maria", "todo", "high", 2),
-            ("Провести репетицию", "demo_max", "in_progress", "medium", None),
-        ),
-    ),
-)
+PROJECTS = [
+    {
+        "name": "Демо: Сайт команды",
+        "description": "Подготовить небольшой сайт о команде.",
+        "manager": "demo_anna",
+        "members": ["demo_ivan", "demo_maria"],
+        "tasks": [
+            {
+                "title": "Подготовить макет",
+                "assignee": "demo_maria",
+                "status": "done",
+                "priority": "medium",
+                "deadline_days": -2,
+            },
+            {
+                "title": "Сверстать главную страницу",
+                "assignee": "demo_ivan",
+                "status": "in_progress",
+                "priority": "high",
+                "deadline_days": 3,
+            },
+            {
+                "title": "Проверить ссылки",
+                "assignee": None,
+                "status": "todo",
+                "priority": "low",
+                "deadline_days": 7,
+            },
+        ],
+    },
+    {
+        "name": "Демо: Учебная презентация",
+        "description": "Подготовить материалы для защиты учебного проекта.",
+        "manager": "demo_max",
+        "members": ["demo_maria", "demo_oleg"],
+        "tasks": [
+            {
+                "title": "Собрать материалы",
+                "assignee": "demo_oleg",
+                "status": "done",
+                "priority": "low",
+                "deadline_days": -5,
+            },
+            {
+                "title": "Подготовить слайды",
+                "assignee": "demo_maria",
+                "status": "todo",
+                "priority": "high",
+                "deadline_days": 2,
+            },
+            {
+                "title": "Провести репетицию",
+                "assignee": "demo_max",
+                "status": "in_progress",
+                "priority": "medium",
+                "deadline_days": None,
+            },
+        ],
+    },
+]
 
 
 def seed_database(engine: Engine) -> bool:
     with Session(engine) as session, session.begin():
-        logins = [login for login, *_ in ACCOUNTS]
-        names = [name for name, *_ in PROJECTS]
-        if session.scalar(
-            select(User.id).where(func.lower(User.login).in_(logins)).limit(1)
-        ) or session.scalar(select(Project.id).where(Project.name.in_(names)).limit(1)):
+        demo_logins = [account[0] for account in ACCOUNTS]
+        existing_user = session.scalar(
+            select(User.id).where(func.lower(User.login).in_(demo_logins)).limit(1)
+        )
+        if existing_user is not None:
+            return False
+
+        demo_names = [project["name"] for project in PROJECTS]
+        existing_project = session.scalar(
+            select(Project.id).where(Project.name.in_(demo_names)).limit(1)
+        )
+        if existing_project is not None:
             return False
 
         users = {}
@@ -66,27 +109,34 @@ def seed_database(engine: Engine) -> bool:
         session.flush()
 
         now = datetime.now(UTC).replace(microsecond=0)
-        for name, description, manager, members, tasks in PROJECTS:
+        for project_data in PROJECTS:
+            manager_login = project_data["manager"]
             project = Project(
-                name=name, description=description, manager_id=users[manager].id
+                name=project_data["name"],
+                description=project_data["description"],
+                manager_id=users[manager_login].id,
             )
             session.add(project)
             session.flush()
-            for login in (manager, *members):
+            member_logins = [manager_login] + project_data["members"]
+            for login in member_logins:
                 session.add(ProjectMember(project_id=project.id, user_id=users[login].id))
             session.flush()
 
-            for title, assignee, status, priority, days in tasks:
+            for task_data in project_data["tasks"]:
                 task = Task(
                     project_id=project.id,
-                    title=title,
-                    status=status,
-                    priority=priority,
+                    title=task_data["title"],
+                    status=task_data["status"],
+                    priority=task_data["priority"],
                 )
-                if assignee is not None:
-                    task.assigned_to_id = users[assignee].id
-                if days is not None:
-                    task.deadline = now + timedelta(days=days)
+                assignee_login = task_data["assignee"]
+                if assignee_login is not None:
+                    task.assigned_to_id = users[assignee_login].id
+
+                deadline_days = task_data["deadline_days"]
+                if deadline_days is not None:
+                    task.deadline = now + timedelta(days=deadline_days)
                 session.add(task)
         return True
 

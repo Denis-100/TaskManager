@@ -104,8 +104,16 @@
                   <label>Поиск по ФИО или логину <input type="search"></label>
                   <label>Исполнитель <select name="assigned_to_id"></select></label>
                 </div>
-                <label>Статус <select name="status"></select></label>
-                <label>Приоритет <select name="priority"></select></label>
+                <label>Статус <select name="status">
+                  <option value="todo">К выполнению</option>
+                  <option value="in_progress">В работе</option>
+                  <option value="done">Готово</option>
+                </select></label>
+                <label>Приоритет <select name="priority">
+                  <option value="low">Низкий</option>
+                  <option value="medium" selected>Средний</option>
+                  <option value="high">Высокий</option>
+                </select></label>
                 <label>Дедлайн (местное время) <input name="deadline" type="datetime-local"></label>
                 <button type="submit">Создать задачу</button>
               </form>
@@ -259,32 +267,42 @@
       <button type="button" class="danger">Удалить пользователя</button>
     </details>
   </template>
-  <template id="task-form-template">
-    <form>
-      <label>Название задачи <input name="title" required maxlength="200"></label>
-      <label>Описание <textarea name="description"></textarea></label>
-      <div class="user-picker">
-        <label>Поиск по ФИО или логину <input type="search"></label>
-        <label>Исполнитель <select name="assigned_to_id"></select></label>
-      </div>
-      <label>Статус <select name="status"></select></label>
-      <label>Приоритет <select name="priority"></select></label>
-      <label>Дедлайн (местное время) <input name="deadline" type="datetime-local"></label>
-      <button type="submit">Сохранить задачу</button>
-    </form>
-  </template>
   <template id="task-row-template">
     <div><strong></strong><p class="description"></p></div>
     <div class="task-actions">
-      <details name="task-actions">
+      <details class="change-task-status" name="task-actions">
         <summary>Сменить статус</summary>
         <form>
-          <label>Статус <select name="status"></select></label>
+          <label>Статус <select name="status">
+            <option value="todo">К выполнению</option>
+            <option value="in_progress">В работе</option>
+            <option value="done">Готово</option>
+          </select></label>
           <button type="submit">Сохранить статус</button>
         </form>
       </details>
-      <details name="task-actions">
+      <details class="edit-task" name="task-actions">
         <summary>Редактировать задачу</summary>
+        <form>
+          <label>Название задачи <input name="title" required maxlength="200"></label>
+          <label>Описание <textarea name="description"></textarea></label>
+          <div class="user-picker">
+            <label>Поиск по ФИО или логину <input type="search"></label>
+            <label>Исполнитель <select name="assigned_to_id"></select></label>
+          </div>
+          <label>Статус <select name="status">
+            <option value="todo">К выполнению</option>
+            <option value="in_progress">В работе</option>
+            <option value="done">Готово</option>
+          </select></label>
+          <label>Приоритет <select name="priority">
+            <option value="low">Низкий</option>
+            <option value="medium" selected>Средний</option>
+            <option value="high">Высокий</option>
+          </select></label>
+          <label>Дедлайн (местное время) <input name="deadline" type="datetime-local"></label>
+          <button type="submit">Сохранить задачу</button>
+        </form>
         <button type="button" class="danger">Удалить задачу</button>
       </details>
     </div>

@@ -25,22 +25,32 @@ def can_manage_project(user: User, project: Project) -> bool:
     )
 
 
-def project_for_access(
-    session: Session, actor: User, project_id: int, *, lock: bool = False
-) -> Project:
-    project = session.get(Project, project_id, with_for_update=lock)
+def check_project_access(session: Session, actor: User, project: Project) -> None:
+    if can_manage_project(actor, project):
+        return
+    if session.get(ProjectMember, (project.id, actor.id)) is None:
+        raise HTTPException(404, "Project not found.")
+
+
+def project_for_access(session: Session, actor: User, project_id: int) -> Project:
+    project = session.get(Project, project_id)
     if project is None:
         raise HTTPException(404, "Project not found.")
-    if can_manage_project(actor, project):
-        return project
-    if session.get(ProjectMember, (project_id, actor.id)) is None:
+    check_project_access(session, actor, project)
+    return project
+
+
+def project_for_update(session: Session, actor: User, project_id: int) -> Project:
+    # Writes to the same project wait until this transaction ends.
+    project = session.get(Project, project_id, with_for_update=True)
+    if project is None:
         raise HTTPException(404, "Project not found.")
+    check_project_access(session, actor, project)
     return project
 
 
 def project_for_edit(session: Session, actor: User, project_id: int) -> Project:
-    # Keep the manager unchanged while a request edits project data.
-    project = project_for_access(session, actor, project_id, lock=True)
+    project = project_for_update(session, actor, project_id)
     if not can_manage_project(actor, project):
         raise HTTPException(403, "Project management access required.")
     return project
@@ -69,10 +79,15 @@ def create_project(
     manager = get_project_manager(session, body.manager_id)
     if manager.role not in {"admin", "manager"}:
         raise HTTPException(422, "The project manager must have a manager or admin role.")
-    project = Project(**body.model_dump())
+    project = Project(
+        name=body.name,
+        description=body.description,
+        manager_id=manager.id,
+    )
     session.add(project)
     session.flush()  # PostgreSQL assigns the project ID here.
-    session.add(ProjectMember(project_id=project.id, user_id=manager.id))
+    manager_membership = ProjectMember(project_id=project.id, user_id=manager.id)
+    session.add(manager_membership)
     session.commit()
     return project
 
