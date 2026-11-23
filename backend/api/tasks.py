@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from sqlalchemy import Select, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from backend.api.auth import get_current_user
@@ -12,12 +12,12 @@ from backend.api.projects import (
     project_for_edit,
 )
 from backend.api.schemas import MAX_ID, TaskCreate, TaskRead, TaskUpdate
-from backend.db.models import Project, Task, User
+from backend.db.models import Project, ProjectMember, Task, User
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
 
 
-def visible_tasks(actor: User) -> Select:
+def visible_tasks(actor: User):
     query = select(Task)
     if actor.role == "admin":
         return query
@@ -26,6 +26,11 @@ def visible_tasks(actor: User) -> Select:
         managed = select(Project.id).where(Project.manager_id == actor.id)
         return query.where(or_(assigned, Task.project_id.in_(managed)))
     return query.where(assigned)
+
+
+def check_assignee(session: Session, project_id: int, user_id: int | None) -> None:
+    if user_id is not None and session.get(ProjectMember, (project_id, user_id)) is None:
+        raise HTTPException(422, "The assignee must be a member of the project.")
 
 
 def task_for_change(session: Session, actor: User, task_id: int) -> tuple[Task, bool]:
@@ -49,6 +54,7 @@ def create_task(
     actor: User = Depends(get_current_user),
 ) -> Task:
     project_for_edit(session, actor, body.project_id)
+    check_assignee(session, body.project_id, body.assigned_to_id)
     task = Task(**body.model_dump(exclude_unset=True))
     session.add(task)
     session.commit()
@@ -97,6 +103,8 @@ def update_task(
         raise HTTPException(
             403, "You can only change the status of a task assigned to you."
         )
+    if "assigned_to_id" in changes:
+        check_assignee(session, task.project_id, body.assigned_to_id)
     for field, value in changes.items():
         setattr(task, field, value)
     session.commit()

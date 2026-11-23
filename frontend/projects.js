@@ -17,8 +17,7 @@ const transferForm = document.getElementById("transfer-form");
 const memberForm = document.getElementById("member-form");
 const createTaskForm = document.getElementById("create-task-form");
 let currentProject = null;
-let taskFilterProjectId = null;
-let taskRows = [];
+
 
 function fillOptions(select, options, selected = "") {
   select.replaceChildren();
@@ -75,6 +74,7 @@ async function showProjects(projectId) {
     members = await api(`/projects/${project.id}/members`);
   }
 
+  if (currentProject?.id !== project?.id) resetProjectFilters();
   currentProject = project ?? null;
   createProjectDetails.hidden = !canCreate;
   createProjectDetails.open = false;
@@ -98,7 +98,7 @@ async function showProjects(projectId) {
     const manage = user.role === "admin" || (user.role === "manager" && project.manager_id === user.id);
     const projectPeople = members.map((member) => member.user);
     renderProject(project, projectPeople, people, manage);
-    renderTasks(project, tasks, projectPeople, manage);
+    renderTasks(tasks, projectPeople, manage);
     renderMembers(project, projectPeople, people, manage);
   }
   showView("projects");
@@ -285,21 +285,18 @@ function createBadge(text, variant) {
   return badge;
 }
 
-function renderTasks(project, tasks, assignees, manage) {
+function renderTasks(tasks, assignees, manage) {
   const details = document.getElementById("create-task");
   details.open = false;
   details.hidden = !manage;
   if (manage) fillTaskForm(createTaskForm, assignees);
 
-  if (taskFilterProjectId !== project.id) resetProjectFilters();
-  taskFilterProjectId = project.id;
   fillOptions(assigneeFilter, [
     ["", "Все исполнители"], ["none", "Без исполнителя"], ...personOptions(assignees),
   ], assigneeFilter.value);
 
   const rows = document.getElementById("task-rows");
   rows.replaceChildren();
-  taskRows = [];
   for (const task of tasks) {
     const template = document.getElementById("task-row-template");
     const content = template.content.cloneNode(true);
@@ -341,27 +338,28 @@ function renderTasks(project, tasks, assignees, manage) {
       createBadge(priorities[task.priority], task.priority),
       deadline, taskActions,
     ]);
-    taskRows.push({ task, row });
+    row.dataset.status = task.status;
+    row.dataset.priority = task.priority;
+    row.dataset.assignee = task.assigned_to_id ?? "none";
   }
   filterTasks();
 }
 
 function resetProjectFilters() {
-  taskFilterProjectId = null;
   statusFilter.value = priorityFilter.value = assigneeFilter.value = "";
 }
 
 function filterTasks() {
+  const rows = document.querySelectorAll("#task-rows tr");
   let visibleCount = 0;
-  for (const { task, row } of taskRows) {
-    const matchesStatus = !statusFilter.value || task.status === statusFilter.value;
-    const matchesPriority = !priorityFilter.value || task.priority === priorityFilter.value;
-    const assignee = String(task.assigned_to_id ?? "none");
-    const matchesAssignee = !assigneeFilter.value || assignee === assigneeFilter.value;
+  for (const row of rows) {
+    const matchesStatus = !statusFilter.value || row.dataset.status === statusFilter.value;
+    const matchesPriority = !priorityFilter.value || row.dataset.priority === priorityFilter.value;
+    const matchesAssignee = !assigneeFilter.value || row.dataset.assignee === assigneeFilter.value;
     row.hidden = !(matchesStatus && matchesPriority && matchesAssignee);
     if (!row.hidden) visibleCount++;
   }
-  const empty = taskRows.length ? "Нет задач, подходящих под фильтры." : "В проекте пока нет задач.";
+  const empty = rows.length ? "Нет задач, подходящих под фильтры." : "В проекте пока нет задач.";
   showEmptyTable(taskPanel, visibleCount ? "" : empty);
 }
 

@@ -176,6 +176,10 @@ def test_project_members_tasks_and_roles(client, sign_in, admin):
     )
     assert assigned.status_code == unassigned.status_code == 201
     task_id = assigned.json()["id"]
+    response = client.patch(
+        f"/tasks/{task_id}", json={"assigned_to_id": outsider_id}, headers=lead
+    )
+    assert response.status_code == 422
     task_path = f"/tasks/{task_id}"
     unassigned_path = f"/tasks/{unassigned.json()['id']}"
 

@@ -1,13 +1,11 @@
 import json
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import insert, select
+from sqlalchemy import insert, inspect, select
 
 from backend import config
-from backend.db.models import Project, ProjectMember, Task, User
+from backend.db.models import Base, Project, ProjectMember, Task, User
 from backend.db.passwords import hash_password
 from backend.main import create_app
 
@@ -35,12 +33,21 @@ def test_config_generates_and_keeps_secret(tmp_path, monkeypatch):
         )
 
 
+def test_startup_creates_tables_and_initial_admin(database, jwt_secret):
+    assert inspect(database).get_table_names() == []
+
+    with TestClient(create_app(database.url, jwt_secret)) as client:
+        response = client.post("/auth/login", json={"login": "admin", "password": "admin"})
+        assert response.status_code == 200
+        assert set(inspect(database).get_table_names()) == {
+            "users", "projects", "project_members", "tasks",
+        }
+
+
 def test_startup_preserves_existing_database_and_admin_password(database, jwt_secret):
-    alembic = Config(str(config.ROOT / "alembic.ini"))
+    Base.metadata.create_all(database)
     password = "Existing-password-2026"
     with database.begin() as connection:
-        alembic.attributes["connection"] = connection
-        command.upgrade(alembic, "0001_initial_schema")
         user_id = connection.scalar(
             insert(User)
             .values(
@@ -57,6 +64,7 @@ def test_startup_preserves_existing_database_and_admin_password(database, jwt_se
             .values(name="Existing project", manager_id=user_id)
             .returning(Project.id)
         )
+        connection.execute(insert(ProjectMember).values(project_id=project_id, user_id=user_id))
         task_id = connection.scalar(
             insert(Task)
             .values(title="Existing task", project_id=project_id)
@@ -82,8 +90,6 @@ def test_startup_preserves_existing_database_and_admin_password(database, jwt_se
             )
 
     with database.connect() as connection:
-        alembic.attributes["connection"] = connection
-        command.check(alembic)
         assert (
             connection.scalar(
                 select(ProjectMember.user_id).where(

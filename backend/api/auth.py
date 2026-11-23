@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.api.dependencies import get_session
@@ -133,11 +133,14 @@ def user_manages_projects(session: Session, user_id: int) -> bool:
     return project_id is not None
 
 
+def lock_administrators(session: Session) -> list[int]:
+    # Account deletion and database cleanup must leave at least one administrator.
+    query = select(User.id).where(User.role == "admin").order_by(User.id)
+    return list(session.scalars(query.with_for_update()))
+
+
 def delete_account(session: Session, actor: User, user_id: int) -> None:
-    # Serialize account deletion so concurrent requests cannot remove both admins.
-    session.execute(
-        text("SELECT pg_advisory_xact_lock(hashtext('taskmanager.delete_account'))")
-    )
+    admin_ids = lock_administrators(session)
     current_actor = session.get(User, actor.id, populate_existing=True)
     if current_actor is None:
         raise unauthorized()
@@ -147,12 +150,8 @@ def delete_account(session: Session, actor: User, user_id: int) -> None:
     user = session.get(User, user_id, with_for_update=True, populate_existing=True)
     if user is None:
         raise HTTPException(404, "User not found.")
-    if user.role == "admin":
-        admins = session.scalar(
-            select(func.count()).select_from(User).where(User.role == "admin")
-        )
-        if admins <= 1:
-            raise HTTPException(403, "The last administrator cannot be deleted.")
+    if user.role == "admin" and len(admin_ids) <= 1:
+        raise HTTPException(403, "The last administrator cannot be deleted.")
     if user_manages_projects(session, user_id):
         raise HTTPException(
             409, "Reassign the user's projects before deleting the user."

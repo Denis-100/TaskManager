@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -45,8 +45,6 @@ PROJECTS = (
 
 def seed_database(engine: Engine) -> bool:
     with Session(engine) as session, session.begin():
-        # Serialize simultaneous runs before checking the demo names.
-        session.execute(text("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE"))
         logins = [login for login, *_ in ACCOUNTS]
         names = [name for name, *_ in PROJECTS]
         if session.scalar(
@@ -74,8 +72,7 @@ def seed_database(engine: Engine) -> bool:
             )
             session.add(project)
             session.flush()
-            # PostgreSQL already adds the manager to the team.
-            for login in members:
+            for login in (manager, *members):
                 session.add(ProjectMember(project_id=project.id, user_id=users[login].id))
             session.flush()
 

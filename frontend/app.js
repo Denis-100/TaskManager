@@ -1,5 +1,16 @@
 "use strict";
 
+const errorMessages = {
+  "This email is already in use.": "Этот email уже используется.",
+  "Incorrect current password.": "Неверный текущий пароль.",
+  "The last administrator cannot be deleted.": "Нельзя удалить последнего администратора.",
+  "Reassign the user's projects before deleting the user.": "Сначала передайте проекты этого пользователя другому руководителю.",
+  "The new project manager must have the manager role.": "Выберите пользователя с ролью руководителя.",
+  "Reassign the user's projects before removing their manager role.": "Сначала передайте проекты пользователя, затем измените его роль.",
+  "Project management access required.": "У вас нет права управлять этим проектом.",
+  "The assignee must be a member of the project.": "Исполнитель должен быть участником проекта.",
+};
+
 const roles = { admin: "Администратор", manager: "Руководитель", user: "Участник" };
 const tokenKey = "taskmanager.access_token";
 const loginForm = document.getElementById("login");
@@ -11,7 +22,8 @@ const cleanupForm = document.getElementById("cleanup");
 const openCleanupButton = document.getElementById("open-cleanup");
 const tabs = document.querySelectorAll("nav button[data-view]");
 let user = null;
-let busy = false;
+const main = document.querySelector("main");
+const header = document.querySelector("header");
 
 function message(text, error = false) {
   const status = document.getElementById("status");
@@ -65,18 +77,7 @@ async function api(path, { method = "GET", body, authenticated = true } = {}) {
     const explanation = Array.isArray(detail)
       ? detail.map(({ loc, msg }) => `${loc.slice(1).join(".") || "Запрос"} — ${msg}`).join("\n")
       : detail;
-    const translated = {
-      "This email is already in use.": "Этот email уже используется.",
-      "Incorrect current password.": "Неверный текущий пароль.",
-      "The database is busy. Try again.": "База занята. Повторите попытку.",
-      "The last administrator cannot be deleted.": "Нельзя удалить последнего администратора.",
-      "Reassign the user's projects before deleting the user.": "Сначала передайте проекты этого пользователя другому руководителю.",
-      "The new project manager must have the manager role.": "Выберите пользователя с ролью руководителя.",
-      "Reassign the user's projects before removing their manager role.": "Сначала передайте проекты пользователя, затем измените его роль.",
-      "Project management access required.": "У вас нет права управлять этим проектом.",
-      "The assignee must be a member of the project.": "Исполнитель должен быть участником проекта.",
-    };
-    throw new Error(translated[explanation] || explanation || `Ошибка HTTP ${response.status}.`);
+    throw new Error(errorMessages[explanation] || explanation || `Ошибка HTTP ${response.status}.`);
   }
   // Stop before a rounded ID can point to the wrong record.
   for (const item of Array.isArray(data) ? data : [data]) {
@@ -91,10 +92,7 @@ async function api(path, { method = "GET", body, authenticated = true } = {}) {
 }
 
 async function run(action, success = "") {
-  if (busy) return;
-  busy = true;
-  const header = document.querySelector("header");
-  const main = document.querySelector("main");
+  if (main.inert) return;
   header.inert = main.inert = true;
   try {
     message("Загрузка…");
@@ -104,7 +102,6 @@ async function run(action, success = "") {
     message(error.message, true);
   } finally {
     header.inert = main.inert = false;
-    busy = false;
   }
 }
 

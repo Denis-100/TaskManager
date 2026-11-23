@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Path
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, joinedload
 
 from backend.api.auth import get_current_user
@@ -14,7 +14,7 @@ from backend.api.schemas import (
     ProjectRead,
     ProjectUpdate,
 )
-from backend.db.models import Project, ProjectMember, User
+from backend.db.models import Project, ProjectMember, Task, User
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
@@ -71,6 +71,8 @@ def create_project(
         raise HTTPException(422, "The project manager must have a manager or admin role.")
     project = Project(**body.model_dump())
     session.add(project)
+    session.flush()  # PostgreSQL assigns the project ID here.
+    session.add(ProjectMember(project_id=project.id, user_id=manager.id))
     session.commit()
     return project
 
@@ -109,8 +111,9 @@ def update_project(
         manager = get_project_manager(session, body.manager_id)
         if manager.role != "manager":
             raise HTTPException(422, "The new project manager must have the manager role.")
-        # The database adds the new manager to the project's members.
         project.manager_id = manager.id
+        if session.get(ProjectMember, (project.id, manager.id)) is None:
+            session.add(ProjectMember(project_id=project.id, user_id=manager.id))
     if body.name is not None:
         project.name = body.name
     if "description" in body.model_fields_set:
@@ -176,5 +179,10 @@ def remove_member(
     member = session.get(ProjectMember, (project_id, user_id))
     if member is None:
         raise HTTPException(404, "Project member not found.")
+    session.execute(
+        update(Task)
+        .where(Task.project_id == project_id, Task.assigned_to_id == user_id)
+        .values(assigned_to_id=None)
+    )
     session.delete(member)
     session.commit()

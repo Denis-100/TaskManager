@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
@@ -24,16 +24,11 @@ async def validation_error(
 
 async def integrity_error(_request: Request, error: IntegrityError) -> JSONResponse:
     name = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
-    if name == "fk_tasks_assignee_membership":
-        return JSONResponse(
-            {"detail": "The assignee must be a member of the project."}, status_code=422
-        )
     messages = {
         "uq_users_login_ci": "This login is already in use.",
         "uq_users_email_ci": "This email is already in use.",
         "project_members_pkey": "The user is already a member of this project.",
         "fk_projects_manager": "Reassign the user's projects before deleting the user.",
-        "fk_projects_manager_membership": "The project manager must remain a member.",
     }
     return JSONResponse(
         {"detail": messages.get(name, "The operation conflicts with existing data.")},

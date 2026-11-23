@@ -1,4 +1,4 @@
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, update
 
 from backend.db.models import Project, ProjectMember, Task, User
 from seed import ACCOUNTS, PASSWORD, seed_database
@@ -95,16 +95,6 @@ def test_cleanup_permissions_password_and_retained_admin(
     response = client.post(path, json={"password": "admin"}, headers=admin)
     assert response.status_code == 403
     assert response.json()["detail"] == "Incorrect current password."
-    assert counts(database) == before
-
-    with database.begin() as connection:
-        connection.execute(text("LOCK TABLE projects IN ROW EXCLUSIVE MODE"))
-        assert (
-            client.post(
-                path, json={"password": current_password}, headers=admin
-            ).status_code
-            == 409
-        )
     assert counts(database) == before
 
     response = client.post(path, json={"password": current_password}, headers=admin)

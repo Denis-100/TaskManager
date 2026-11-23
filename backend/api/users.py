@@ -1,14 +1,14 @@
 from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from sqlalchemy import delete, or_, select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from backend.api.auth import (
     create_account,
     delete_account,
     get_current_user,
+    lock_administrators,
     require_admin,
     unauthorized,
     user_manages_projects,
@@ -81,23 +81,9 @@ def clear_database(
     admin: User = Depends(require_admin),
 ) -> None:
     admin_id = admin.id
-    # Block writes during the purge, including registrations and project edits.
-    try:
-        session.execute(
-            text(
-                "LOCK TABLE users, projects, project_members, tasks IN EXCLUSIVE MODE NOWAIT"
-            )
-        )
-    except OperationalError as error:
-        if getattr(error.orig, "sqlstate", None) == "55P03":
-            raise HTTPException(409, "The database is busy. Try again.") from None
-        raise
-
-    current = session.get(User, admin_id, populate_existing=True)
-    if current is None:
+    if admin_id not in lock_administrators(session):
         raise unauthorized()
-    if current.role != "admin":
-        raise HTTPException(403, "Administrator access required.")
+    current = session.get(User, admin_id, populate_existing=True)
     if not verify_password(body.password.get_secret_value(), current.password_hash):
         raise HTTPException(403, "Incorrect current password.")
 
@@ -127,10 +113,10 @@ def update_user(
     admin: User = Depends(require_admin),
 ) -> User:
     # A role change and a project transfer must check the same user in turn.
-    if body.role is None:
-        user = session.get(User, user_id)
-    else:
+    if body.role is not None:
         user = session.get(User, user_id, with_for_update=True, populate_existing=True)
+    else:
+        user = session.get(User, user_id)
     if user is None:
         raise HTTPException(404, "User not found.")
 
