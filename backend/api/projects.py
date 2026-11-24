@@ -86,8 +86,9 @@ def create_project(
     )
     session.add(project)
     session.flush()  # PostgreSQL assigns the project ID here.
-    manager_membership = ProjectMember(project_id=project.id, user_id=manager.id)
-    session.add(manager_membership)
+    # Databases created by the design branch add the manager through a trigger.
+    if session.get(ProjectMember, (project.id, manager.id)) is None:
+        session.add(ProjectMember(project_id=project.id, user_id=manager.id))
     session.commit()
     return project
 

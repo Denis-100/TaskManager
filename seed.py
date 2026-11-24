@@ -118,8 +118,11 @@ def seed_database(engine: Engine) -> bool:
             )
             session.add(project)
             session.flush()
-            member_logins = [manager_login] + project_data["members"]
-            for login in member_logins:
+            manager_id = users[manager_login].id
+            # Databases created by the design branch add the manager through a trigger.
+            if session.get(ProjectMember, (project.id, manager_id)) is None:
+                session.add(ProjectMember(project_id=project.id, user_id=manager_id))
+            for login in project_data["members"]:
                 session.add(ProjectMember(project_id=project.id, user_id=users[login].id))
             session.flush()
 
