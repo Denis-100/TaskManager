@@ -328,3 +328,129 @@ td button,td summary { min-height: 35px; padding: 7px 10px; font-size: .78rem; }
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+/* Product-style dashboard layer */
+.page-intro { margin: 0 0 25px; }
+.page-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 9px;
+  color: #5475d9;
+  font-size: .67rem;
+  font-weight: 900;
+  letter-spacing: .16em;
+}
+.page-eyebrow::before { content: ""; width: 18px; height: 2px; border-radius: 3px; background: #6d8bea; }
+.page-intro h2 { margin: 0; font-size: clamp(2rem, 3.8vw, 2.8rem); }
+.page-intro p { max-width: 620px; margin: 9px 0 0; color: #8490a5; font-size: .96rem; }
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 15px;
+  margin: 0 0 21px;
+}
+.stat-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  min-width: 0;
+  padding: 19px 18px;
+  overflow: hidden;
+  border: 1px solid #e8edf5;
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(29,48,82,.045);
+}
+.stat-card::after {
+  content: "";
+  position: absolute;
+  right: -22px;
+  bottom: -35px;
+  width: 95px;
+  height: 95px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .045;
+}
+.stat-icon {
+  display: grid;
+  place-items: center;
+  width: 45px;
+  height: 45px;
+  flex: 0 0 auto;
+  border-radius: 14px;
+  color: #4169d8;
+  background: #edf2ff;
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+.stat-copy { min-width: 0; }
+.stat-label { margin: 0; color: #8590a4; font-size: .75rem; font-weight: 700; }
+.stat-value { display: block; margin: 1px 0; color: #202d45; font-size: 1.65rem; line-height: 1.25; letter-spacing: -.05em; }
+.stat-note { color: #a0a9b8; font-size: .68rem; }
+.stat-card.violet { color: #7956ce; }
+.stat-card.violet .stat-icon { color: #7956ce; background: #f2edff; }
+.stat-card.green { color: #19845d; }
+.stat-card.green .stat-icon { color: #19845d; background: #e9f8f0; }
+.stat-card.amber { color: #b77b24; }
+.stat-card.amber .stat-icon { color: #b77b24; background: #fff5e5; }
+.project-controls { padding-bottom: 22px; }
+.project-picker select { width: 100%; margin-top: 2px; }
+.project-picker { color: #748198; font-size: .75rem; font-weight: 800; }
+.project-controls > details { margin-left: auto; }
+.project-panel-title { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.panel .description { line-height: 1.65; }
+.panel > .section-header { padding-bottom: 12px; border-bottom: 1px solid #edf0f5; }
+.primary-action > summary { padding-inline: 16px; }
+.empty-illustration {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin: 4px auto 14px;
+  border-radius: 19px;
+  color: #5274dd;
+  background: #edf2ff;
+  font-size: 1.7rem;
+}
+#view > .panel:has(.empty-illustration) { padding: 45px 20px; text-align: center; }
+#view > .panel:has(.empty-illustration) p { color: #8792a6; }
+#view > .panel:has(.empty-illustration) h3 { margin-bottom: 5px; }
+#auth { position: relative; }
+#auth::after {
+  content: "TM";
+  position: absolute;
+  top: 30px;
+  right: 34px;
+  display: grid;
+  place-items: center;
+  width: 43px;
+  height: 43px;
+  border-radius: 14px;
+  color: #fff;
+  background: linear-gradient(145deg,#6d8cff,#4266dc);
+  font-size: .85rem;
+  font-weight: 900;
+  box-shadow: 0 7px 18px rgba(65,105,225,.25);
+}
+#view .panel { animation: rise-in .28s ease both; }
+@keyframes rise-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 1050px) {
+  .stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 560px) {
+  .stats-grid { gap: 9px; margin-bottom: 14px; }
+  .stat-card { gap: 10px; padding: 13px 11px; border-radius: 13px; }
+  .stat-icon { width: 36px; height: 36px; border-radius: 11px; font-size: 1rem; }
+  .stat-value { font-size: 1.35rem; }
+  .stat-label { font-size: .68rem; }
+  .stat-note { font-size: .61rem; }
+  .page-intro { margin-bottom: 18px; }
+  .page-intro p { font-size: .86rem; }
+  #auth::after { top: 21px; right: 21px; width: 36px; height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #view .panel { animation: none; }
+}
