@@ -599,7 +599,7 @@ function projectTasks(project, tasks, manage, members, nameOf) {
       content.append(editPanel);
     }
 
-    card.append(actions, content);
+    card.append(content, actions);
     return card;
   }
 
