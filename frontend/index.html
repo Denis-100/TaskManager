@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TaskManager</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <meta name="theme-color" content="#17233d">
+  <title>TaskManager — управление проектами и задачами</title>
+  <link rel="stylesheet" href="/static/style.css?v=20261124-layout-polish">
   <script src="/static/projects.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
@@ -12,15 +13,15 @@
   <header>
     <h1>TaskManager</h1>
     <div id="session" hidden>
-      <div class="session-bar">
-        <p id="identity"></p>
-        <button type="button" id="logout">Выйти</button>
-      </div>
       <nav aria-label="Разделы">
         <button type="button" data-view="projects">Проекты</button>
         <button type="button" data-view="users" hidden>Пользователи</button>
-        <button type="button" data-view="profile">Профиль</button>
       </nav>
+      <div class="session-bar">
+        <p id="identity"></p>
+        <button type="button" id="profile-button" data-view="profile">Профиль</button>
+        <button type="button" id="logout">Выйти</button>
+      </div>
     </div>
   </header>
   <div role="status" aria-atomic="true">
@@ -48,7 +49,37 @@
     </section>
     <section id="view" aria-label="Рабочая область" hidden>
       <div id="projects-view" hidden>
-        <h2>Проекты</h2>
+        <div class="page-intro"><h2>Ваши проекты</h2></div>
+        <div id="project-stats" class="stats-grid" hidden>
+          <article class="stat-card blue">
+            <span class="stat-icon" aria-hidden="true">▤</span>
+            <div class="stat-copy">
+              <p class="stat-label">Всего задач</p>
+              <strong class="stat-value" data-count="total">0</strong>
+            </div>
+          </article>
+          <article class="stat-card violet">
+            <span class="stat-icon" aria-hidden="true">◷</span>
+            <div class="stat-copy">
+              <p class="stat-label">В работе</p>
+              <strong class="stat-value" data-count="in_progress">0</strong>
+            </div>
+          </article>
+          <article class="stat-card green">
+            <span class="stat-icon" aria-hidden="true">✓</span>
+            <div class="stat-copy">
+              <p class="stat-label">Готово</p>
+              <strong class="stat-value" data-count="done">0</strong>
+            </div>
+          </article>
+          <article class="stat-card amber">
+            <span class="stat-icon" aria-hidden="true">○</span>
+            <div class="stat-copy">
+              <p class="stat-label">Ожидают</p>
+              <strong class="stat-value" data-count="todo">0</strong>
+            </div>
+          </article>
+        </div>
         <section class="panel">
           <div class="project-controls" id="project-controls">
             <label class="project-picker">Выбранный проект <select id="project-select" name="project"></select></label>
@@ -65,7 +96,10 @@
               </form>
             </details>
           </div>
-          <p id="no-projects" hidden>Доступных проектов пока нет.</p>
+          <div id="no-projects" class="empty-projects" hidden>
+            <span class="empty-illustration" aria-hidden="true">✦</span>
+            <h3>Доступных проектов пока нет.</h3>
+          </div>
           <div id="project-info">
             <h3 id="project-name"></h3>
             <p id="project-manager"></p>
@@ -135,19 +169,7 @@
               <option value="none">Без исполнителя</option>
             </select></label>
           </div>
-          <div class="table-scroll" tabindex="0" role="region" aria-label="Задачи проекта">
-            <table role="table">
-              <thead role="rowgroup"><tr role="row">
-                <th scope="col" role="columnheader">Задача</th>
-                <th scope="col" role="columnheader">Исполнитель</th>
-                <th scope="col" role="columnheader">Статус</th>
-                <th scope="col" role="columnheader">Приоритет</th>
-                <th scope="col" role="columnheader">Дедлайн</th>
-                <th scope="col" role="columnheader">Действия</th>
-              </tr></thead>
-              <tbody role="rowgroup" id="task-rows"></tbody>
-            </table>
-          </div>
+          <div class="task-list" id="task-list"></div>
           <p class="empty" hidden></p>
         </section>
         <section id="project-members" class="panel">
@@ -183,7 +205,7 @@
         </section>
       </div>
       <div id="users-view" hidden>
-        <h2>Пользователи</h2>
+        <div class="page-intro"><h2>Пользователи</h2><p>Управляйте участниками и их доступом.</p></div>
         <section class="panel" id="user-list">
           <details class="primary-action">
             <summary>Создать пользователя</summary>
@@ -223,7 +245,7 @@
         </section>
       </div>
       <div id="profile-view" hidden>
-        <h2>Профиль</h2>
+        <div class="page-intro"><h2>Профиль</h2><p>Личные данные и безопасность аккаунта.</p></div>
         <section class="panel">
           <h3>Личные данные</h3>
           <form id="profile">
@@ -242,10 +264,16 @@
               <button type="submit">Изменить пароль</button>
             </form>
           </details>
-          <details>
-            <summary>Удаление аккаунта</summary>
-            <button type="button" class="danger" id="delete-account">Удалить аккаунт</button>
-          </details>
+          <h3>Удаление аккаунта</h3>
+          <button type="button" class="danger" id="delete-account">Удалить аккаунт</button>
+          <div id="delete-account-confirmation" class="delete-confirmation" role="group" aria-label="Подтверждение удаления аккаунта" hidden>
+            <strong>Подтвердите удаление аккаунта</strong>
+            <p>Ваш аккаунт будет удалён. Это действие нельзя отменить.</p>
+            <div>
+              <button type="button" class="danger delete-confirm" id="confirm-delete-account">Да, удалить аккаунт</button>
+              <button type="button" id="cancel-delete-account">Отмена</button>
+            </div>
+          </div>
         </section>
       </div>
     </section>
@@ -267,45 +295,61 @@
       <button type="button" class="danger">Удалить пользователя</button>
     </details>
   </template>
-  <template id="task-row-template">
-    <div><strong></strong><p class="description"></p></div>
-    <div class="task-actions">
-      <details class="change-task-status" name="task-actions">
-        <summary>Сменить статус</summary>
-        <form>
-          <label>Статус <select name="status">
-            <option value="todo">К выполнению</option>
-            <option value="in_progress">В работе</option>
-            <option value="done">Готово</option>
-          </select></label>
-          <button type="submit">Сохранить статус</button>
-        </form>
-      </details>
-      <details class="edit-task" name="task-actions">
-        <summary>Редактировать задачу</summary>
-        <form>
-          <label>Название задачи <input name="title" required maxlength="200"></label>
-          <label>Описание <textarea name="description"></textarea></label>
-          <div class="user-picker">
-            <label>Поиск по ФИО или логину <input type="search"></label>
-            <label>Исполнитель <select name="assigned_to_id"></select></label>
+  <template id="task-card-template">
+    <article class="task-card">
+      <div class="task-card-content">
+        <div class="task-card-main">
+          <div class="task-title-block">
+            <button type="button" class="task-title-toggle" aria-expanded="false"></button>
+            <p class="description task-description" tabindex="0" aria-label="Описание задачи" hidden></p>
           </div>
-          <label>Статус <select name="status">
-            <option value="todo">К выполнению</option>
-            <option value="in_progress">В работе</option>
-            <option value="done">Готово</option>
-          </select></label>
-          <label>Приоритет <select name="priority">
-            <option value="low">Низкий</option>
-            <option value="medium" selected>Средний</option>
-            <option value="high">Высокий</option>
-          </select></label>
-          <label>Дедлайн (местное время) <input name="deadline" type="datetime-local"></label>
-          <button type="submit">Сохранить задачу</button>
-        </form>
-        <button type="button" class="danger">Удалить задачу</button>
-      </details>
-    </div>
+          <div class="task-field task-assignee"><span>Исполнитель</span><strong></strong></div>
+          <div class="task-field task-status"><span>Статус</span></div>
+          <div class="task-field task-priority"><span>Приоритет</span></div>
+          <div class="task-field task-deadline"><span>Дедлайн</span><strong></strong></div>
+        </div>
+        <div class="task-edit-panel" hidden>
+          <form class="task-edit-form">
+            <label>Название задачи <input name="title" required maxlength="200"></label>
+            <label>Описание <textarea name="description"></textarea></label>
+            <div class="user-picker">
+              <label>Поиск по ФИО или логину <input type="search"></label>
+              <label>Исполнитель <select name="assigned_to_id"></select></label>
+            </div>
+            <label>Статус <select name="status">
+              <option value="todo">К выполнению</option>
+              <option value="in_progress">В работе</option>
+              <option value="done">Готово</option>
+            </select></label>
+            <label>Приоритет <select name="priority">
+              <option value="low">Низкий</option>
+              <option value="medium" selected>Средний</option>
+              <option value="high">Высокий</option>
+            </select></label>
+            <label>Дедлайн (местное время) <input name="deadline" type="datetime-local"></label>
+            <div class="task-edit-form-actions">
+              <button type="submit">Сохранить задачу</button>
+              <button type="button" class="task-edit-cancel">Отмена</button>
+              <button type="button" class="danger task-remove-button">Удалить задачу</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="task-card-actions">
+        <details class="task-action task-status-action" name="task-actions">
+          <summary>Сменить статус</summary>
+          <form class="task-status-form">
+            <label>Статус <select name="status">
+              <option value="todo">К выполнению</option>
+              <option value="in_progress">В работе</option>
+              <option value="done">Готово</option>
+            </select></label>
+            <button type="submit">Сохранить статус</button>
+          </form>
+        </details>
+        <button type="button" class="task-edit-trigger" aria-expanded="false">Редактировать задачу</button>
+      </div>
+    </article>
   </template>
 </body>
 </html>

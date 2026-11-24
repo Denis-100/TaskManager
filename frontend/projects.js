@@ -7,6 +7,7 @@ const createProjectDetails = document.getElementById("create-project");
 const editProjectDetails = document.getElementById("edit-project");
 const transferProjectDetails = document.getElementById("transfer-project");
 const taskPanel = document.getElementById("project-tasks");
+const projectStats = document.getElementById("project-stats");
 const memberPanel = document.getElementById("project-members");
 const statusFilter = document.getElementById("filter-status");
 const priorityFilter = document.getElementById("filter-priority");
@@ -103,12 +104,13 @@ async function showProjects(projectId) {
   document.getElementById("project-controls").hidden = !project && !canCreate;
   document.getElementById("no-projects").hidden = Boolean(project);
   document.getElementById("project-info").hidden = !project;
-  taskPanel.hidden = memberPanel.hidden = !project;
+  taskPanel.hidden = memberPanel.hidden = projectStats.hidden = !project;
   if (project) {
     fillOptions(projectSelect, availableProjects.map((item) => [item.id, item.name]), project.id);
     const manage = user.role === "admin" || (user.role === "manager" && project.manager_id === user.id);
     const projectPeople = members.map((member) => member.user);
     renderProject(project, projectPeople, people, manage);
+    renderTaskCounts(tasks);
     renderTasks(tasks, projectPeople, manage);
     renderMembers(project, projectPeople, people, manage);
   }
@@ -317,6 +319,14 @@ function createBadge(text, variant) {
   return badge;
 }
 
+function renderTaskCounts(tasks) {
+  const counts = { total: tasks.length, todo: 0, in_progress: 0, done: 0 };
+  for (const task of tasks) counts[task.status]++;
+  for (const counter of projectStats.querySelectorAll("[data-count]")) {
+    counter.textContent = counts[counter.dataset.count];
+  }
+}
+
 function renderTasks(tasks, assignees, manage) {
   const details = document.getElementById("create-task");
   details.open = false;
@@ -327,20 +337,21 @@ function renderTasks(tasks, assignees, manage) {
     ["", "Все исполнители"], ["none", "Без исполнителя"], ...personOptions(assignees),
   ], assigneeFilter.value);
 
-  const rows = document.getElementById("task-rows");
-  rows.replaceChildren();
+  const list = document.getElementById("task-list");
+  const template = document.getElementById("task-card-template");
+  list.replaceChildren();
   for (const task of tasks) {
-    const template = document.getElementById("task-row-template");
-    const content = template.content.cloneNode(true);
-    const title = content.firstElementChild;
-    title.querySelector("strong").textContent = task.title;
-    const description = title.querySelector("p");
-    if (task.description) description.textContent = task.description;
-    else description.remove();
+    const card = template.content.firstElementChild.cloneNode(true);
+    const title = card.querySelector(".task-title-toggle");
+    const description = card.querySelector(".task-description");
+    title.textContent = task.title;
+    description.textContent = task.description || "Описание отсутствует.";
+    title.addEventListener("click", () => {
+      description.hidden = !description.hidden;
+      title.setAttribute("aria-expanded", String(!description.hidden));
+    });
 
-    const actions = content.querySelector(".task-actions");
-    const statusAction = actions.querySelector(".change-task-status");
-    const editAction = actions.querySelector(".edit-task");
+    const statusAction = card.querySelector(".task-status-action");
     if (manage || task.assigned_to_id === user.id) {
       const statusForm = statusAction.querySelector("form");
       statusForm.elements.status.value = task.status;
@@ -348,32 +359,45 @@ function renderTasks(tasks, assignees, manage) {
     } else {
       statusAction.remove();
     }
+
+    const editPanel = card.querySelector(".task-edit-panel");
+    const editButton = card.querySelector(".task-edit-trigger");
     if (manage) {
-      const form = editAction.querySelector("form");
+      const form = editPanel.querySelector("form");
       fillTaskForm(form, assignees, task);
       form.addEventListener("submit", (event) => updateTask(event, task));
-
-      const deleteButton = editAction.querySelector(".danger");
-      deleteButton.addEventListener("click", () => deleteTask(task));
+      form.querySelector(".task-remove-button").addEventListener("click", () => deleteTask(task));
+      editButton.addEventListener("click", () => {
+        editPanel.hidden = !editPanel.hidden;
+        editButton.setAttribute("aria-expanded", String(!editPanel.hidden));
+      });
+      form.querySelector(".task-edit-cancel").addEventListener("click", () => {
+        editPanel.hidden = true;
+        editButton.setAttribute("aria-expanded", "false");
+        editButton.focus();
+      });
     } else {
-      editAction.remove();
+      editButton.remove();
+      editPanel.remove();
     }
+    const actions = card.querySelector(".task-card-actions");
+    if (!actions.children.length) actions.hidden = true;
 
     const assignee = assignees.find((person) => person.id === task.assigned_to_id);
     let assigneeName = "Без исполнителя";
     if (task.assigned_to_id !== null) {
       assigneeName = assignee ? userName(assignee) : "Недоступен";
     }
-    const taskActions = manage ? actions : actions.firstElementChild ?? "—";
-    const deadline = task.deadline ? new Date(task.deadline).toLocaleString("ru-RU") : "—";
-    const row = addTableRow(rows, [title, assigneeName,
-      createBadge(statuses[task.status], task.status),
-      createBadge(priorities[task.priority], task.priority),
-      deadline, taskActions,
-    ]);
-    row.dataset.status = task.status;
-    row.dataset.priority = task.priority;
-    row.dataset.assignee = task.assigned_to_id ?? "none";
+    card.querySelector(".task-assignee strong").textContent = assigneeName;
+    card.querySelector(".task-status").append(createBadge(statuses[task.status], task.status));
+    card.querySelector(".task-priority").append(createBadge(priorities[task.priority], task.priority));
+    card.querySelector(".task-deadline strong").textContent =
+      task.deadline ? new Date(task.deadline).toLocaleString("ru-RU") : "—";
+
+    card.dataset.status = task.status;
+    card.dataset.priority = task.priority;
+    card.dataset.assignee = task.assigned_to_id ?? "none";
+    list.append(card);
   }
   filterTasks();
 }
@@ -383,17 +407,18 @@ function resetProjectFilters() {
 }
 
 function filterTasks() {
-  const rows = document.querySelectorAll("#task-rows tr");
+  const cards = document.querySelectorAll("#task-list .task-card");
   let visibleCount = 0;
-  for (const row of rows) {
-    const matchesStatus = !statusFilter.value || row.dataset.status === statusFilter.value;
-    const matchesPriority = !priorityFilter.value || row.dataset.priority === priorityFilter.value;
-    const matchesAssignee = !assigneeFilter.value || row.dataset.assignee === assigneeFilter.value;
-    row.hidden = !(matchesStatus && matchesPriority && matchesAssignee);
-    if (!row.hidden) visibleCount++;
+  for (const card of cards) {
+    const matchesStatus = !statusFilter.value || card.dataset.status === statusFilter.value;
+    const matchesPriority = !priorityFilter.value || card.dataset.priority === priorityFilter.value;
+    const matchesAssignee = !assigneeFilter.value || card.dataset.assignee === assigneeFilter.value;
+    card.hidden = !(matchesStatus && matchesPriority && matchesAssignee);
+    if (!card.hidden) visibleCount++;
   }
-  const empty = rows.length ? "Нет задач, подходящих под фильтры." : "В проекте пока нет задач.";
-  showEmptyTable(taskPanel, visibleCount ? "" : empty);
+  const empty = taskPanel.querySelector(".empty");
+  empty.hidden = visibleCount > 0;
+  empty.textContent = cards.length ? "Нет задач, подходящих под фильтры." : "В проекте пока нет задач.";
 }
 
 projectSelect.addEventListener("change", () => run(() => showProjects(Number(projectSelect.value))));

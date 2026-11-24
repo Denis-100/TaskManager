@@ -20,7 +20,10 @@ const passwordForm = document.getElementById("change-password");
 const createUserForm = document.getElementById("create-user");
 const cleanupForm = document.getElementById("cleanup");
 const openCleanupButton = document.getElementById("open-cleanup");
-const tabs = document.querySelectorAll("nav button[data-view]");
+const tabs = document.querySelectorAll("#session button[data-view]");
+const deleteAccountButton = document.getElementById("delete-account");
+const deleteAccountConfirmation = document.getElementById("delete-account-confirmation");
+const confirmDeleteAccountButton = document.getElementById("confirm-delete-account");
 let user = null;
 const main = document.querySelector("main");
 const header = document.querySelector("header");
@@ -40,7 +43,10 @@ function showLogin() {
   passwordForm.reset();
   createUserForm.reset();
   closeCleanup();
-  document.getElementById("identity").textContent = "";
+  hideDeleteAccountConfirmation();
+  const identity = document.getElementById("identity");
+  identity.textContent = "";
+  identity.removeAttribute("title");
   document.getElementById("session").hidden = true;
   document.getElementById("view").hidden = true;
   for (const tab of tabs) {
@@ -149,7 +155,9 @@ function showEmptyTable(panel, emptyText) {
 }
 
 function showIdentity() {
-  document.getElementById("identity").textContent = `${userName(user)} · ${roles[user.role]}`;
+  const identity = document.getElementById("identity");
+  identity.textContent = `${userName(user)} · ${roles[user.role]}`;
+  identity.title = identity.textContent;
 }
 
 async function startSession() {
@@ -187,6 +195,7 @@ function register(event) {
 }
 
 function showProfile() {
+  hideDeleteAccountConfirmation();
   for (const details of document.querySelectorAll("#profile-view details")) {
     details.open = false;
   }
@@ -217,8 +226,12 @@ function changePassword(event) {
   }, "Пароль изменён. Войдите с новым паролем.");
 }
 
+function hideDeleteAccountConfirmation() {
+  deleteAccountConfirmation.hidden = true;
+  deleteAccountButton.hidden = false;
+}
+
 function deleteAccount() {
-  if (!confirm("Удалить ваш аккаунт? Это действие нельзя отменить.")) return;
   run(async () => {
     await api("/auth/me", { method: "DELETE" });
     showLogin();
@@ -315,7 +328,16 @@ profileForm.addEventListener("submit", updateProfile);
 passwordForm.addEventListener("submit", changePassword);
 createUserForm.addEventListener("submit", createUser);
 cleanupForm.addEventListener("submit", cleanDatabase);
-document.getElementById("delete-account").addEventListener("click", deleteAccount);
+deleteAccountButton.addEventListener("click", () => {
+  deleteAccountConfirmation.hidden = false;
+  deleteAccountButton.hidden = true;
+  document.getElementById("cancel-delete-account").focus();
+});
+confirmDeleteAccountButton.addEventListener("click", deleteAccount);
+document.getElementById("cancel-delete-account").addEventListener("click", () => {
+  hideDeleteAccountConfirmation();
+  deleteAccountButton.focus();
+});
 openCleanupButton.addEventListener("click", openCleanup);
 document.getElementById("cancel-cleanup").addEventListener("click", () => {
   closeCleanup();
