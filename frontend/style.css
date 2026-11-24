@@ -571,3 +571,211 @@ button:hover, summary:hover, nav button:hover, tbody tr:hover {
   #identity { max-width: calc(100vw - 145px); }
   .session-bar { gap: 10px; }
 }
+
+
+/* Final UI consistency pass — calm controls, bounded identity, distinct labels */
+:root {
+  --control-height: 42px;
+  --control-font-size: 14px;
+}
+
+/* Controls share one rhythm and one readable text size. */
+button,
+summary,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: var(--control-font-size);
+}
+
+button,
+summary {
+  min-height: var(--control-height);
+  padding: 0 14px;
+  border-radius: 10px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: 0;
+  transform: none;
+  box-shadow: none;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+
+nav button,
+td button,
+td summary,
+#logout {
+  min-height: var(--control-height);
+  font-size: var(--control-font-size);
+}
+
+button:hover,
+summary:hover,
+button:active,
+summary:active,
+button[type="submit"]:hover,
+.primary-action > summary:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+button:active,
+summary:active {
+  filter: brightness(.97);
+}
+
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid rgba(69,105,216,.42);
+  outline-offset: 2px;
+}
+
+button[type="submit"],
+.primary-action > summary {
+  color: #fff;
+  background: #4569d8;
+  border-color: #4569d8;
+  box-shadow: none;
+}
+
+button[type="submit"]:hover,
+.primary-action > summary:hover {
+  color: #fff;
+  background: #3d5fc8;
+  border-color: #3d5fc8;
+}
+
+button.danger {
+  color: #a83e4c;
+  background: #fff5f6;
+  border-color: #efd1d6;
+}
+
+button.danger:hover {
+  color: #963544;
+  background: #ffedef;
+  border-color: #e8bdc4;
+}
+
+/* The account name wraps inside its own area instead of stretching the menu. */
+.session-bar,
+#session,
+#identity {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#identity {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  color: #d3dced;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-overflow: clip;
+}
+
+.session-bar {
+  gap: 12px;
+}
+
+#logout {
+  flex: 0 0 auto;
+}
+
+/* Statuses and priorities use separate color families and a clear marker. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Status */
+.badge.todo {
+  color: #2455a6;
+  background: #eaf1ff;
+  border-color: #c5d8ff;
+}
+.badge.in_progress {
+  color: #85500a;
+  background: #fff1d2;
+  border-color: #efd49b;
+}
+.badge.done {
+  color: #176b49;
+  background: #e5f5ec;
+  border-color: #bfe3ce;
+}
+
+/* Priority */
+.badge.low {
+  color: #126b78;
+  background: #e4f5f6;
+  border-color: #b9e1e5;
+}
+.badge.medium {
+  color: #6742a2;
+  background: #f0eaff;
+  border-color: #d8cafa;
+}
+.badge.high {
+  color: #a52e43;
+  background: #ffeaee;
+  border-color: #f0c2cb;
+}
+
+/* No pulsing, entrance movement, blinking or scale effects. */
+*, *::before, *::after {
+  animation: none !important;
+}
+
+button:hover,
+summary:hover,
+nav button:hover,
+tbody tr:hover {
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+
+@media (max-width: 900px) {
+  .session-bar {
+    align-items: center;
+    min-width: 0;
+  }
+  #identity {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .session-bar {
+    gap: 10px;
+  }
+  #identity {
+    min-width: 0;
+    max-width: none;
+    font-size: 12px;
+  }
+}
