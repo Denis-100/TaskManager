@@ -454,3 +454,120 @@ td button,td summary { min-height: 35px; padding: 7px 10px; font-size: .78rem; }
 @media (prefers-reduced-motion: reduce) {
   #view .panel { animation: none; }
 }
+
+/* Calm, consistent interaction and readable task labels */
+:root {
+  --control-height: 42px;
+  --control-font-size: 14px;
+  --control-radius: 10px;
+}
+button, summary, input, select, textarea {
+  font-family: inherit;
+  font-size: var(--control-font-size);
+}
+button, summary {
+  min-height: var(--control-height);
+  padding: 0 15px;
+  border-radius: var(--control-radius);
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: 0;
+  box-shadow: none;
+  transform: none;
+  transition: color .16s ease, background-color .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+button:hover, summary:hover,
+button[type="submit"]:hover, .primary-action > summary:hover {
+  transform: none;
+  box-shadow: none;
+}
+button:active, summary:active { transform: none; }
+button[type="submit"], .primary-action > summary {
+  background: #4569d8;
+  border-color: #4569d8;
+  box-shadow: none;
+}
+button[type="submit"]:hover, .primary-action > summary:hover {
+  background: #385bc5;
+  border-color: #385bc5;
+}
+button:focus-visible, summary:focus-visible {
+  outline: 2px solid rgba(69,105,216,.45);
+  outline-offset: 2px;
+}
+nav button { min-height: 44px; font-size: var(--control-font-size); }
+td button, td summary { min-height: 36px; padding: 0 11px; font-size: var(--control-font-size); }
+input, select, textarea { font-size: var(--control-font-size); }
+form input, form select, form textarea { font-size: var(--control-font-size); }
+label { font-size: var(--control-font-size); line-height: 1.45; }
+#identity {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: #d3dced;
+  font-size: 13px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-bar { min-width: 0; }
+.session-bar > * { min-width: 0; }
+#logout { flex: 0 0 auto; min-width: 88px; }
+.badge {
+  min-height: 28px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.25;
+  letter-spacing: .01em;
+  font-weight: 750;
+}
+/* Statuses: blue / amber / green */
+.badge.todo {
+  color: #46566f;
+  background: #edf1f6;
+  border-color: #dce3ec;
+}
+.badge.in_progress {
+  color: #87520b;
+  background: #fff3d9;
+  border-color: #f2dfb5;
+}
+.badge.done {
+  color: #176b49;
+  background: #e5f5ec;
+  border-color: #c8e8d6;
+}
+/* Priorities deliberately use a different palette from statuses */
+.badge.low {
+  color: #536174;
+  background: #f1f3f7;
+  border-color: #dfe4ec;
+}
+.badge.medium {
+  color: #6545a5;
+  background: #f1ebff;
+  border-color: #ded2fa;
+}
+.badge.high {
+  color: #a52e43;
+  background: #ffebee;
+  border-color: #f4cbd2;
+}
+/* Avoid blinking, pulsing, movement and entrance animations */
+*, *::before, *::after {
+  animation: none !important;
+  scroll-behavior: auto;
+}
+button:hover, summary:hover, nav button:hover, tbody tr:hover {
+  transition: color .16s ease, background-color .16s ease, border-color .16s ease;
+}
+@media (max-width: 900px) {
+  #identity { max-width: min(64vw, 420px); }
+}
+@media (max-width: 560px) {
+  #identity { max-width: calc(100vw - 145px); }
+  .session-bar { gap: 10px; }
+}
