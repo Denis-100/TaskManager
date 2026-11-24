@@ -1132,3 +1132,110 @@ nav button:nth-of-type(3)::before {
   .task-deadline { grid-column: auto; }
   .task-card-actions { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* Keep task actions in their original compact, left-aligned position. */
+.task-card-actions {
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.task-card-actions > .task-action {
+  flex: 0 0 190px;
+  width: 190px;
+  min-width: 190px;
+}
+.task-card-actions > .task-edit-action[open] {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.task-edit-action[open] > summary {
+  width: 190px;
+  max-width: 100%;
+  margin-bottom: 0;
+}
+.task-edit-action[open] > form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px 16px;
+  width: 100%;
+  max-width: 100%;
+}
+.task-edit-action[open] > form > label {
+  min-width: 0;
+  margin: 0;
+}
+.task-edit-action[open] > form > button {
+  width: 100%;
+  min-width: 0;
+  align-self: end;
+}
+.task-edit-action[open] > button {
+  justify-self: start;
+  width: 190px;
+  max-width: 100%;
+  margin-top: 0;
+}
+
+/* Profile sits at the bottom of the sidebar, immediately above Logout. */
+#profile-button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 13px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: #bac6dc;
+  background: transparent;
+  text-align: left;
+  font-weight: 650;
+}
+#profile-button::before {
+  content: "";
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  margin-right: 11px;
+  border-radius: 8px;
+  background-color: #a9b8d4;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='3.5'/%3E%3Cpath d='M4.5 20c.6-3.8 3-5.8 7.5-5.8s6.9 2 7.5 5.8'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='3.5'/%3E%3Cpath d='M4.5 20c.6-3.8 3-5.8 7.5-5.8s6.9 2 7.5 5.8'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
+}
+#profile-button:hover { color: #fff; background: rgba(255,255,255,.08); }
+#profile-button[aria-current="page"] {
+  color: #fff;
+  border-color: rgba(133,160,255,.18);
+  background: linear-gradient(100deg, rgba(80,116,226,.30), rgba(80,116,226,.12));
+  box-shadow: inset 3px 0 #83a0ff;
+}
+#profile-button[aria-current="page"]::before { background-color: #fff; }
+@media (max-width: 900px) {
+  .task-edit-action[open] > form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #profile-button {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 41px;
+    padding: 8px 12px;
+    white-space: nowrap;
+  }
+  #profile-button::before { display: none; }
+}
+@media (max-width: 560px) {
+  .task-card-actions { display: flex; }
+  .task-card-actions > .task-action { flex: 1 1 190px; }
+  .task-edit-action[open] > form { grid-template-columns: minmax(0, 1fr); }
+  .task-edit-action[open] > summary { width: 100%; }
+  .task-edit-action[open] > button { width: 100%; }
+  #profile-button { width: 100%; justify-content: flex-start; }
+}
