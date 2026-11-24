@@ -483,7 +483,7 @@ function taskForm(project, task, assignees) {
     userPicker("Исполнитель", "assigned_to_id", assignees, { value: task?.assigned_to_id, empty: "Без исполнителя" }),
     element("label", "Статус", select("status", Object.entries(statuses), task?.status ?? "todo")),
     element("label", "Приоритет", select("priority", Object.entries(priorities), task?.priority ?? "medium")),
-    field("Дедлайн (местное время)", "deadline", { type: "datetime-local", value: deadline }),
+    field("Дедлайн", "deadline", { type: "datetime-local", value: deadline }),
   ], task ? "Сохранить задачу" : "Создать задачу", (values) => {
     run(async () => {
       const body = {
@@ -552,7 +552,7 @@ function projectTasks(project, tasks, manage, members, nameOf) {
     ), { className: "task-field" });
     const deadlineField = Object.assign(element("div",
       element("span", "Дедлайн"),
-      element("strong", task.deadline ? new Date(task.deadline).toLocaleString("ru-RU") : "—")
+      element("strong", task.deadline ? new Date(task.deadline).toLocaleString("ru-RU", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—")
     ), { className: "task-field task-deadline" });
 
     const fields = Object.assign(element("div", titleBlock, assignee, statusField, priorityField, deadlineField), {
