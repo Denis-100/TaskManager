@@ -515,13 +515,13 @@ function projectTasks(project, tasks, manage, members, nameOf) {
   const addTask = manage ? details("Новая задача", taskForm(project, null, assignees)) : undefined;
   if (addTask) addTask.className = "primary-action";
 
-  const filters = element("div",
+  const filters = Object.assign(element("div",
     element("label", "Статус", filterStatus),
     element("label", "Приоритет", filterPriority),
-    element("label", "Исполнитель", filterAssignee));
-  filters.className = "filters";
+    element("label", "Исполнитель", filterAssignee)), { className: "filters" });
 
   const list = Object.assign(element("div"), { className: "task-list" });
+
   function taskCard(task) {
     const path = `/tasks/${task.id}`;
     const card = Object.assign(element("article"), { className: "task-card" });
@@ -533,23 +533,22 @@ function projectTasks(project, tasks, manage, members, nameOf) {
       card.classList.toggle("description-open", willOpen);
     }, "task-title-toggle");
     titleButton.setAttribute("aria-expanded", "false");
+
     const descriptionNode = Object.assign(
       description(task.description || "Описание отсутствует."),
-      { hidden: true, className: "description task-description" }
+      { hidden: true, className: "description task-description", tabIndex: 0 }
     );
+    descriptionNode.setAttribute("aria-label", "Описание задачи");
 
     const titleBlock = Object.assign(element("div", titleButton, descriptionNode), { className: "task-title-block" });
     const assignee = Object.assign(element("div",
-      element("span", "Исполнитель"),
-      element("strong", nameOf(task.assigned_to_id))
+      element("span", "Исполнитель"), element("strong", nameOf(task.assigned_to_id))
     ), { className: "task-field task-assignee" });
     const statusField = Object.assign(element("div",
-      element("span", "Статус"),
-      badge(statuses[task.status], task.status)
+      element("span", "Статус"), badge(statuses[task.status], task.status)
     ), { className: "task-field" });
     const priorityField = Object.assign(element("div",
-      element("span", "Приоритет"),
-      badge(priorities[task.priority], task.priority)
+      element("span", "Приоритет"), badge(priorities[task.priority], task.priority)
     ), { className: "task-field" });
     const deadlineField = Object.assign(element("div",
       element("span", "Дедлайн"),
@@ -559,7 +558,7 @@ function projectTasks(project, tasks, manage, members, nameOf) {
     const fields = Object.assign(element("div", titleBlock, assignee, statusField, priorityField, deadlineField), {
       className: "task-card-main",
     });
-    card.append(fields);
+    const content = Object.assign(element("div", fields), { className: "task-card-content" });
 
     const actions = Object.assign(element("div"), { className: "task-card-actions" });
     if (manage || task.assigned_to_id === user.id) {
@@ -568,20 +567,39 @@ function projectTasks(project, tasks, manage, members, nameOf) {
       ], "Сохранить статус", (body) => run(
         () => api(path, { method: "PATCH", body }), "Статус сохранён.", refresh,
       ));
+      quickStatus.className = "task-status-form";
       const statusAction = details("Сменить статус", quickStatus);
-      statusAction.className = "task-action";
+      statusAction.className = "task-action task-status-action";
       actions.append(statusAction);
     }
+
     if (manage) {
+      const editPanel = Object.assign(element("div"), { className: "task-edit-panel", hidden: true });
+      const editForm = taskForm(project, task, assignees);
+      editForm.className = "task-edit-form";
+      const submit = editForm.querySelector('button[type="submit"]');
+      const cancel = button("Отмена", () => {
+        editPanel.hidden = true;
+        editButton.setAttribute("aria-expanded", "false");
+      }, "task-edit-cancel");
       const remove = button("Удалить задачу", () => {
         if (!confirm(`Удалить задачу «${task.title}»?`)) return;
         run(() => api(path, { method: "DELETE" }), "Задача удалена.", refresh);
-      }, "danger");
-      const editAction = details("Редактировать задачу", taskForm(project, task, assignees), remove);
-      editAction.className = "task-action task-edit-action";
-      actions.append(editAction);
+      }, "danger task-remove-button");
+      const formActions = Object.assign(element("div", submit, cancel, remove), { className: "task-edit-form-actions" });
+      editForm.append(formActions);
+      editPanel.append(editForm);
+      const editButton = button("Редактировать задачу", () => {
+        const opening = editPanel.hidden;
+        editPanel.hidden = !opening;
+        editButton.setAttribute("aria-expanded", String(opening));
+      }, "task-edit-trigger");
+      editButton.setAttribute("aria-expanded", "false");
+      actions.append(editButton);
+      content.append(editPanel);
     }
-    if (actions.childElementCount) card.append(actions);
+
+    card.append(actions, content);
     return card;
   }
 
