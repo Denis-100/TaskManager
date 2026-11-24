@@ -779,3 +779,168 @@ tbody tr:hover {
     font-size: 12px;
   }
 }
+
+
+/* Sidebar, aligned task actions and inline account deletion confirmation */
+@media (min-width: 901px) {
+  #session { display: flex; flex-direction: column; min-height: 0; }
+  nav { order: 1; }
+  .session-bar {
+    order: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    margin-top: auto;
+  }
+  #identity { width: 100%; }
+  #profile-button {
+    display: grid;
+    place-items: center;
+    align-self: flex-start;
+    width: 48px;
+    min-width: 48px;
+    height: 48px;
+    min-height: 48px;
+    padding: 0;
+    border: 1px solid rgba(255,255,255,.2);
+    border-radius: 50%;
+    background: rgba(255,255,255,.1);
+  }
+  #profile-button:hover { background: rgba(255,255,255,.17); }
+  #profile-button[aria-current="page"] {
+    outline: 2px solid #91a9f3;
+    outline-offset: 3px;
+  }
+  #logout { width: 100%; }
+}
+.avatar-silhouette {
+  position: relative;
+  display: block;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #dce6ff;
+}
+.avatar-silhouette::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4569d8;
+}
+.avatar-silhouette::after {
+  content: "";
+  position: absolute;
+  bottom: -3px;
+  left: 5px;
+  width: 18px;
+  height: 14px;
+  border-radius: 11px 11px 5px 5px;
+  background: #4569d8;
+}
+
+/* Keep both task actions aligned, full-width and consistently sized. */
+td:last-child > div {
+  display: grid;
+  justify-items: stretch;
+  gap: 8px;
+  min-width: 150px;
+}
+td:last-child details.task-actions {
+  display: block;
+  width: 100%;
+  margin: 0;
+}
+td:last-child details.task-actions > summary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  min-width: 150px;
+  min-height: 40px;
+  padding: 7px 10px;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.25;
+  list-style: none;
+}
+td:last-child details.task-actions > summary::-webkit-details-marker { display: none; }
+td:last-child details.task-actions[open] > summary { margin-bottom: 8px; }
+td:last-child details.task-actions form,
+td:last-child details.task-actions > form {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+td:last-child details.task-actions form button {
+  width: 100%;
+  min-height: 40px;
+  white-space: normal;
+}
+td:last-child details.task-actions > button {
+  width: 100%;
+}
+@media (max-width: 560px) {
+  td:last-child > div { min-width: 0; }
+  td:last-child details.task-actions > summary { min-width: 0; }
+}
+
+/* Inline confirmation replaces the browser's second confirmation dialog. */
+.delete-confirmation {
+  max-width: 620px;
+  margin-top: 14px;
+  padding: 18px;
+  border: 1px solid #f0c9cf;
+  border-radius: 14px;
+  background: #fff6f7;
+}
+.delete-confirmation[hidden] { display: none !important; }
+.delete-confirmation strong { color: #963544; }
+.delete-confirmation p {
+  margin: 7px 0 14px;
+  color: #76545a;
+  line-height: 1.5;
+}
+.delete-confirmation > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.delete-confirmation .delete-confirm {
+  color: #fff;
+  background: #bd4052;
+  border-color: #bd4052;
+}
+.delete-confirmation .delete-confirm:hover {
+  background: #a83244;
+  border-color: #a83244;
+}
+@media (max-width: 560px) {
+  .delete-confirmation > div { display: grid; }
+  .delete-confirmation > div button { width: 100%; }
+}
+
+@media (max-width: 900px) {
+  .session-bar {
+    flex-direction: row;
+    align-items: center;
+  }
+  #profile-button {
+    display: grid;
+    place-items: center;
+    flex: 0 0 42px;
+    width: 42px;
+    min-width: 42px;
+    height: 42px;
+    min-height: 42px;
+    padding: 0;
+    border-radius: 50%;
+    background: rgba(255,255,255,.1);
+  }
+  #identity { flex: 1 1 auto; }
+}
