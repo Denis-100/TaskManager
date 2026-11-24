@@ -1468,3 +1468,81 @@ nav button:nth-of-type(3)::before {
   .task-edit-form-actions button { width: 100%; min-width: 0; }
   .task-edit-form-actions .task-remove-button { grid-column: 1 / -1; margin-left: 0; }
 }
+
+
+/* Final user-requested alignment: right actions, sidebar profile icon, expanding description */
+.task-card {
+  grid-template-columns: minmax(0, 1fr) 190px;
+}
+.task-card-content { grid-column: 1; grid-row: 1; }
+.task-card-actions {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  align-self: start;
+  align-items: stretch;
+  width: 190px;
+  margin: 0;
+}
+.task-card-actions > .task-action,
+.task-card-actions > button { width: 100%; }
+.task-description {
+  max-height: none;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin-top: 12px;
+  padding: 15px 17px;
+  line-height: 1.7;
+}
+#profile-button {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  width: 100%;
+  min-height: 48px;
+  height: 48px;
+  padding: 11px 13px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: #bac6dc;
+  background: transparent;
+  text-align: left;
+  font-weight: 650;
+}
+#profile-button::before {
+  content: "♙" !important;
+  display: grid !important;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  margin-right: 11px;
+  border-radius: 8px;
+  color: #a9b8d4;
+  background: rgba(255,255,255,.07);
+  font-size: 16px;
+}
+#profile-button:hover { color: #fff; background: rgba(255,255,255,.08); }
+#profile-button[aria-current="page"] {
+  color: #fff;
+  border-color: rgba(133,160,255,.18);
+  background: linear-gradient(100deg, rgba(80,116,226,.30), rgba(80,116,226,.12));
+  box-shadow: inset 3px 0 #83a0ff;
+}
+#profile-button[aria-current="page"]::before { color: #fff; background: #4c6ed0; }
+@media (max-width: 760px) {
+  .task-card { grid-template-columns: minmax(0, 1fr) 150px; }
+}
+@media (max-width: 560px) {
+  .task-card { grid-template-columns: minmax(0, 1fr); }
+  .task-card-content { grid-column: 1; grid-row: 1; }
+  .task-card-actions {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: stretch;
+    flex-direction: row;
+    width: 100%;
+  }
+}
