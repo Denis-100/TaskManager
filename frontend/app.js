@@ -301,13 +301,28 @@ function showProfile() {
     showIdentity();
     showProfile();
   }, "Профиль сохранён."));
+  const confirmBox = Object.assign(element("div",
+    element("strong", "Подтвердите удаление аккаунта"),
+    element("p", "Ваш аккаунт и связанные с ним данные будут удалены. Это действие нельзя отменить."),
+  ), { className: "delete-confirmation", hidden: true });
+  confirmBox.setAttribute("role", "group");
+  confirmBox.setAttribute("aria-label", "Подтверждение удаления аккаунта");
+
   const remove = button("Удалить аккаунт", () => {
-    if (!confirm("Удалить ваш аккаунт? Это действие нельзя отменить.")) return;
-    run(async () => {
-      await api("/auth/me", { method: "DELETE" });
-      showLogin();
-    }, "Аккаунт удалён.");
+    confirmBox.hidden = false;
+    remove.hidden = true;
   }, "danger");
+
+  const confirmRemove = button("Да, удалить аккаунт", () => run(async () => {
+    await api("/auth/me", { method: "DELETE" });
+    showLogin();
+  }, "Аккаунт удалён."), "danger delete-confirm");
+  const cancelRemove = button("Отмена", () => {
+    confirmBox.hidden = true;
+    remove.hidden = false;
+  });
+  confirmBox.append(element("div", confirmRemove, cancelRemove));
+
   const changePassword = form([
     password("Текущий пароль", "old_password", false),
     password("Новый пароль (от 12 символов)", "new_password", true),
@@ -319,7 +334,8 @@ function showProfile() {
   showView("profile",
     pageIntro("ВАШ АККАУНТ", "Профиль", "Управляйте личными данными и безопасностью аккаунта."),
     panel(element("h3", "Личные данные"), update),
-    panel(details("Смена пароля", changePassword), details("Удаление аккаунта", remove)));
+    panel(details("Смена пароля", changePassword),
+      element("div", element("h3", "Удаление аккаунта"), remove, confirmBox)));
 }
 
 function databaseCleanup() {
