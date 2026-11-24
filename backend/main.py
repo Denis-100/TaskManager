@@ -55,7 +55,10 @@ def create_app(url: URL | None = None, jwt_secret: str | None = None) -> FastAPI
 
     @app.get("/", include_in_schema=False)
     def frontend() -> FileResponse:
-        return FileResponse(FRONTEND_DIR / "index.html")
+        return FileResponse(
+            FRONTEND_DIR / "index.html",
+            headers={"Cache-Control": "no-cache"},
+        )
 
     return app
 
