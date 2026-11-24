@@ -5,22 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#17233d">
   <title>TaskManager — управление проектами и задачами</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261124-final-ui">
+  <link rel="stylesheet" href="/static/style.css?v=20261124-sidebar-actions">
   <script src="/static/app.js" defer></script>
 </head>
 <body>
   <header>
     <h1>TaskManager</h1>
     <div id="session" hidden>
-      <div class="session-bar">
-        <p id="identity"></p>
-        <button type="button" id="logout">Выйти</button>
-      </div>
       <nav aria-label="Разделы">
         <button type="button" data-view="projects">Проекты</button>
         <button type="button" data-view="users" hidden>Пользователи</button>
-        <button type="button" data-view="profile">Профиль</button>
       </nav>
+      <div class="session-bar">
+        <p id="identity"></p>
+        <button type="button" id="profile-button" data-view="profile" aria-label="Открыть профиль" title="Профиль">
+          <span class="avatar-silhouette" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="logout">Выйти</button>
+      </div>
     </div>
   </header>
   <div role="status" aria-atomic="true">
