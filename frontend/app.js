@@ -303,7 +303,7 @@ function showProfile() {
   }, "Профиль сохранён."));
   const confirmBox = Object.assign(element("div",
     element("strong", "Подтвердите удаление аккаунта"),
-    element("p", "Ваш аккаунт и связанные с ним данные будут удалены. Это действие нельзя отменить."),
+    element("p", "Ваш аккаунт и связанные с ним данные будут удалены."),
   ), { className: "delete-confirmation", hidden: true });
   confirmBox.setAttribute("role", "group");
   confirmBox.setAttribute("aria-label", "Подтверждение удаления аккаунта");
@@ -504,56 +504,108 @@ function projectTasks(project, tasks, manage, members, nameOf) {
   const refresh = () => showProjects(project.id);
   const assignees = members.map(({ user: person }) => person);
   if (taskFilters.projectId !== project.id) taskFilters = { projectId: project.id };
+
   const filterStatus = select("filter_status", [["", "Все статусы"], ...Object.entries(statuses)], taskFilters.status);
   const filterPriority = select("filter_priority", [["", "Все приоритеты"], ...Object.entries(priorities)], taskFilters.priority);
   const filterAssignee = select("filter_assignee", [
     ["", "Все исполнители"], ["none", "Без исполнителя"], ...assignees.map((person) => [person.id, userName(person)]),
   ], taskFilters.assignee);
   if (filterAssignee.selectedIndex < 0) filterAssignee.value = "";
-  const rows = tasks.map((task) => {
+
+  const addTask = manage ? details("Новая задача", taskForm(project, null, assignees)) : undefined;
+  if (addTask) addTask.className = "primary-action";
+
+  const filters = element("div",
+    element("label", "Статус", filterStatus),
+    element("label", "Приоритет", filterPriority),
+    element("label", "Исполнитель", filterAssignee));
+  filters.className = "filters";
+
+  const list = Object.assign(element("div"), { className: "task-list" });
+  function taskCard(task) {
     const path = `/tasks/${task.id}`;
-    let actions = "—";
+    const card = Object.assign(element("article"), { className: "task-card" });
+
+    const titleButton = button(task.title, () => {
+      const willOpen = descriptionNode.hidden;
+      descriptionNode.hidden = !willOpen;
+      titleButton.setAttribute("aria-expanded", String(willOpen));
+      card.classList.toggle("description-open", willOpen);
+    }, "task-title-toggle");
+    titleButton.setAttribute("aria-expanded", "false");
+    const descriptionNode = Object.assign(
+      description(task.description || "Описание отсутствует."),
+      { hidden: true, className: "description task-description" }
+    );
+
+    const titleBlock = Object.assign(element("div", titleButton, descriptionNode), { className: "task-title-block" });
+    const assignee = Object.assign(element("div",
+      element("span", "Исполнитель"),
+      element("strong", nameOf(task.assigned_to_id))
+    ), { className: "task-field task-assignee" });
+    const statusField = Object.assign(element("div",
+      element("span", "Статус"),
+      badge(statuses[task.status], task.status)
+    ), { className: "task-field" });
+    const priorityField = Object.assign(element("div",
+      element("span", "Приоритет"),
+      badge(priorities[task.priority], task.priority)
+    ), { className: "task-field" });
+    const deadlineField = Object.assign(element("div",
+      element("span", "Дедлайн"),
+      element("strong", task.deadline ? new Date(task.deadline).toLocaleString("ru-RU") : "—")
+    ), { className: "task-field task-deadline" });
+
+    const fields = Object.assign(element("div", titleBlock, assignee, statusField, priorityField, deadlineField), {
+      className: "task-card-main",
+    });
+    card.append(fields);
+
+    const actions = Object.assign(element("div"), { className: "task-card-actions" });
+    if (manage || task.assigned_to_id === user.id) {
+      const quickStatus = form([
+        element("label", "Новый статус", select("status", Object.entries(statuses), task.status)),
+      ], "Сохранить статус", (body) => run(
+        () => api(path, { method: "PATCH", body }), "Статус сохранён.", refresh,
+      ));
+      const statusAction = details("Сменить статус", quickStatus);
+      statusAction.className = "task-action";
+      actions.append(statusAction);
+    }
     if (manage) {
       const remove = button("Удалить задачу", () => {
         if (!confirm(`Удалить задачу «${task.title}»?`)) return;
         run(() => api(path, { method: "DELETE" }), "Задача удалена.", refresh);
       }, "danger");
-      actions = details("Редактировать задачу", taskForm(project, task, assignees), remove);
-      actions.name = "task-actions";
+      const editAction = details("Редактировать задачу", taskForm(project, task, assignees), remove);
+      editAction.className = "task-action task-edit-action";
+      actions.append(editAction);
     }
-    if (manage || task.assigned_to_id === user.id) {
-      const quickStatus = form([
-        element("label", "Статус", select("status", Object.entries(statuses), task.status)),
-      ], "Сохранить статус", (body) => run(
-        () => api(path, { method: "PATCH", body }), "Статус сохранён.", refresh,
-      ));
-      const statusAction = details("Сменить статус", quickStatus);
-      statusAction.name = "task-actions";
-      actions = manage ? element("div", statusAction, actions) : statusAction;
-    }
-    return [element("div", element("strong", task.title), task.description ? description(task.description) : ""),
-      nameOf(task.assigned_to_id), badge(statuses[task.status], task.status),
-      badge(priorities[task.priority], task.priority),
-      task.deadline ? new Date(task.deadline).toLocaleString("ru-RU") : "—", actions];
-  });
-  const addTask = manage ? details("Новая задача", taskForm(project, null, assignees)) : undefined;
-  if (addTask) addTask.className = "primary-action";
-  const filters = element("div",
-    element("label", "Статус", filterStatus), element("label", "Приоритет", filterPriority),
-    element("label", "Исполнитель", filterAssignee));
-  filters.className = "filters";
-  const list = element("div");
-  function renderTasks() {
-    taskFilters = { projectId: project.id, status: filterStatus.value, priority: filterPriority.value, assignee: filterAssignee.value };
-    const filtered = rows.filter((_, index) => {
-      const task = tasks[index];
-      return (!taskFilters.status || task.status === taskFilters.status) &&
-        (!taskFilters.priority || task.priority === taskFilters.priority) &&
-        (!taskFilters.assignee || String(task.assigned_to_id ?? "none") === taskFilters.assignee);
-    });
-    list.replaceChildren(table("Задачи проекта", ["Задача", "Исполнитель", "Статус", "Приоритет", "Дедлайн", "Действия"],
-      filtered, tasks.length ? "Нет задач, подходящих под фильтры." : "В проекте пока нет задач."));
+    if (actions.childElementCount) card.append(actions);
+    return card;
   }
+
+  function renderTasks() {
+    taskFilters = {
+      projectId: project.id,
+      status: filterStatus.value,
+      priority: filterPriority.value,
+      assignee: filterAssignee.value,
+    };
+    const filtered = tasks.filter((task) =>
+      (!taskFilters.status || task.status === taskFilters.status) &&
+      (!taskFilters.priority || task.priority === taskFilters.priority) &&
+      (!taskFilters.assignee || String(task.assigned_to_id ?? "none") === taskFilters.assignee)
+    );
+    if (!filtered.length) {
+      list.replaceChildren(Object.assign(element("p",
+        tasks.length ? "Нет задач, подходящих под фильтры." : "В проекте пока нет задач."
+      ), { className: "empty" }));
+      return;
+    }
+    list.replaceChildren(...filtered.map(taskCard));
+  }
+
   filters.addEventListener("change", renderTasks);
   renderTasks();
   return panel(sectionHeader("Задачи", addTask), filters, list);
