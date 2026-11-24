@@ -145,6 +145,25 @@ function sectionHeader(title, action) {
   return header;
 }
 
+function pageIntro(eyebrow, title, subtitle) {
+  return Object.assign(element("section",
+    Object.assign(element("span", eyebrow), { className: "page-eyebrow" }),
+    element("h2", title),
+    element("p", subtitle)
+  ), { className: "page-intro" });
+}
+
+function statCard(label, value, note, symbol, tone = "blue") {
+  return Object.assign(element("article",
+    Object.assign(element("span", symbol), { className: "stat-icon" }),
+    Object.assign(element("div",
+      Object.assign(element("p", label), { className: "stat-label" }),
+      Object.assign(element("strong", String(value)), { className: "stat-value" }),
+      Object.assign(element("small", note), { className: "stat-note" })
+    ), { className: "stat-copy" })
+  ), { className: `stat-card ${tone}` });
+}
+
 function table(label, headers, rows, empty) {
   if (!rows.length) return Object.assign(element("p", empty), { className: "empty" });
 
@@ -292,7 +311,8 @@ function showProfile() {
     node.reset();
     showLogin();
   }, "Пароль изменён. Войдите с новым паролем."));
-  showView("profile", element("h2", "Профиль"),
+  showView("profile",
+    pageIntro("ВАШ АККАУНТ", "Профиль", "Управляйте личными данными и безопасностью аккаунта."),
     panel(element("h3", "Личные данные"), update),
     panel(details("Смена пароля", changePassword), details("Удаление аккаунта", remove)));
 }
@@ -355,9 +375,11 @@ async function showUsers() {
 
   const create = details("Создать пользователя", addUser);
   create.className = "primary-action";
-  showView("users", element("h2", "Пользователи"),
-    panel(create, table("Список пользователей", ["Пользователь", "Email", "Роль", "Действия"],
-      rows, "Пользователей пока нет.")),
+  showView("users",
+    pageIntro("КОМАНДА", "Пользователи", "Управляйте участниками и их доступом к рабочему пространству."),
+    panel(sectionHeader("Список пользователей", create),
+      table("Список пользователей", ["Пользователь", "Email", "Роль", "Действия"],
+        rows, "Пользователей пока нет.")),
     databaseCleanup());
 }
 
@@ -521,7 +543,7 @@ async function showProjects(projectId) {
     api("/projects"), user.role === "admin" || user.role === "manager" ? api("/users/directory") : [],
   ]);
   const project = projects.find(({ id }) => id === projectId) ?? projects[0];
-  const content = [element("h2", "Проекты")];
+  const content = [pageIntro("РАБОЧЕЕ ПРОСТРАНСТВО", "Ваши проекты", "Все задачи и команда — в одном удобном месте.")];
   const projectControls = [];
   if (user.role === "admin" || user.role === "manager") {
     const addProject = details("Новый проект", projectForm(null, users));
@@ -529,7 +551,12 @@ async function showProjects(projectId) {
     projectControls.push(addProject);
   }
   if (!project) {
-    showView("projects", ...content, panel(...projectControls, element("p", "Доступных проектов пока нет.")));
+    showView("projects", ...content,
+      panel(...projectControls, element("div",
+        Object.assign(element("span", "✦"), { className: "empty-illustration" }),
+        element("h3", "Пока нет проектов"),
+        element("p", "Создайте первый проект, чтобы начать работу с задачами.")
+      )));
     return;
   }
 
@@ -550,6 +577,15 @@ async function showProjects(projectId) {
     const person = memberById.get(id);
     return person ? userName(person) : "Недоступен";
   };
+  const completed = tasks.filter((task) => task.status === "done").length;
+  const inProgress = tasks.filter((task) => task.status === "in_progress").length;
+  const pending = tasks.filter((task) => task.status === "todo").length;
+  const stats = Object.assign(element("div",
+    statCard("Всего задач", tasks.length, "В выбранном проекте", "▤", "blue"),
+    statCard("В работе", inProgress, "Активные задачи", "◷", "violet"),
+    statCard("Готово", completed, "Завершённые задачи", "✓", "green"),
+    statCard("Ожидают", pending, "Нужно начать", "○", "amber")
+  ), { className: "stats-grid" });
   const projectPicker = Object.assign(element("label", "Выбранный проект", picker), { className: "project-picker" });
   projectControls.unshift(projectPicker);
   const controls = Object.assign(element("div", ...projectControls), { className: "project-controls" });
@@ -565,7 +601,7 @@ async function showProjects(projectId) {
     edit.name = transfer.name = "project-actions";
     projectPanel.append(edit, transfer);
   }
-  showView("projects", ...content, projectPanel,
+  showView("projects", ...content, stats, projectPanel,
     projectTasks(project, tasks, manage, members, nameOf),
     projectMembers(project, members, users, manage));
 }
