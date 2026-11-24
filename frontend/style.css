@@ -526,9 +526,9 @@ label { font-size: var(--control-font-size); line-height: 1.45; }
 }
 /* Statuses: blue / amber / green */
 .badge.todo {
-  color: #46566f;
-  background: #edf1f6;
-  border-color: #dce3ec;
+  color: #3158a8;
+  background: #eaf1ff;
+  border-color: #cddcff;
 }
 .badge.in_progress {
   color: #87520b;
@@ -542,9 +542,9 @@ label { font-size: var(--control-font-size); line-height: 1.45; }
 }
 /* Priorities deliberately use a different palette from statuses */
 .badge.low {
-  color: #536174;
-  background: #f1f3f7;
-  border-color: #dfe4ec;
+  color: #176c78;
+  background: #e6f5f6;
+  border-color: #c6e7e9;
 }
 .badge.medium {
   color: #6545a5;
