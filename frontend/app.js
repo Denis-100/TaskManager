@@ -273,7 +273,12 @@ function showView(name, ...content) {
 }
 
 function showIdentity() {
-  $("#identity").textContent = `${userName(user)} · ${roles[user.role]}`;
+  const identity = $("#identity");
+  const fullName = userName(user);
+  const label = `${fullName} · ${roles[user.role]}`;
+  identity.textContent = label;
+  identity.title = label;
+  identity.setAttribute("aria-label", label);
 }
 
 async function startSession() {
