@@ -7,7 +7,7 @@
     <title>TaskManager — управление проектами и задачами</title>
     <link rel="stylesheet" href="/static/style.css?v=20261125-figma">
     <script src="/static/projects.js?v=20261125-figma" defer></script>
-    <script src="/static/app.js?v=20261125-figma" defer></script>
+    <script src="/static/app.js?v=main-admin-1" defer></script>
   </head>
   <body class="signed-out">
     <header>
@@ -221,6 +221,11 @@
                   <label>Логин <input name="login" required maxlength="50"></label>
                   <label>Электронная почта · необязательно <input name="email" maxlength="254" inputmode="email"></label>
                   <label>Пароль <input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"><small>Минимум 12 символов.</small></label>
+                  <label>Роль <select name="role">
+                    <option value="user">Участник</option>
+                    <option value="manager">Руководитель</option>
+                    <option value="admin" disabled hidden>Администратор</option>
+                  </select></label>
                   <button type="submit">Создать пользователя</button>
                 </form>
               </details>
@@ -239,9 +244,9 @@
                 </div>
                 <p class="empty" hidden>Пользователей пока нет.</p>
               </section>
-              <section class="panel maintenance">
+              <section class="panel maintenance" id="database-maintenance" hidden>
                 <div><h3>Обслуживание базы данных</h3>
-                  <p>Удаление всех проектов и аккаунтов, кроме текущего администратора.</p></div>
+                  <p>Удаление всех проектов и аккаунтов, кроме главного администратора.</p></div>
                 <button id="open-cleanup" class="danger" type="button">Очистить базу данных</button>
                 <form id="cleanup" hidden>
                   <p>Все проекты, задачи, участники и другие аккаунты будут удалены безвозвратно. Ваш аккаунт сохранится.</p>
@@ -320,6 +325,7 @@
               <label>Роль <select name="role">
               <option value="user">Участник</option>
               <option value="manager">Руководитель</option>
+              <option value="admin" disabled hidden>Администратор</option>
               </select></label>
               <button type="submit">Сохранить</button>
             </form>

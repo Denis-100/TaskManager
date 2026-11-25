@@ -2,6 +2,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -9,6 +10,7 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    false,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -22,6 +24,9 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("role IN ('admin', 'manager', 'user')", name="ck_users_role"),
+        CheckConstraint(
+            "NOT is_main_admin OR role = 'admin'", name="ck_users_main_admin_role"
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
@@ -32,6 +37,17 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), server_default="user")
 
+    is_main_admin: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+
+
+Index(
+    "uq_users_main_admin",
+    User.is_main_admin,
+    unique=True,
+    postgresql_where=User.is_main_admin,
+)
 
 Index("uq_users_login_ci", func.lower(User.login), unique=True)
 Index("uq_users_email_ci", func.lower(User.email), unique=True)

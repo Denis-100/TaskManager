@@ -5,7 +5,10 @@ const errorMessages = {
   "The database is busy. Try again.": "База занята. Повторите попытку.",
   "This email is already in use.": "Этот email уже используется.",
   "Incorrect current password.": "Неверный текущий пароль.",
-  "The last administrator cannot be deleted.": "Нельзя удалить последнего администратора.",
+  "The main administrator cannot be deleted.": "Главного администратора нельзя удалить.",
+  "Edit the main administrator through their own profile.": "Данные главного администратора можно изменить только в его профиле.",
+  "Only the main administrator can manage other administrators.": "Другими администраторами может управлять только главный администратор.",
+  "Only the main administrator can clear the database.": "Базу может очистить только главный администратор.",
   "Reassign the user's projects before deleting the user.": "Сначала передайте проекты этого пользователя другому руководителю.",
   "The new project manager must have the manager role.": "Выберите пользователя с ролью руководителя.",
   "Reassign the user's projects before removing their manager role.": "Сначала передайте проекты пользователя, затем измените его роль.",
@@ -286,20 +289,33 @@ function personCell(person) {
   return cell;
 }
 
+function roleName(person) {
+  return person.is_main_admin ? "Главный администратор" : roles[person.role];
+}
+
+function setAdminOption(form) {
+  const option = form.elements.role.querySelector('[value="admin"]');
+  option.hidden = option.disabled = !user.is_main_admin;
+}
+
 function showIdentity() {
   const identity = document.getElementById("identity");
-  identity.replaceChildren(personCard(user, roles[user.role]));
+  identity.replaceChildren(personCard(user, roleName(user)));
   identity.title = userName(user);
 }
 
-async function startSession() {
+async function refreshIdentity() {
   user = await api("/auth/me");
   showIdentity();
+  document.querySelector('[data-view="users"]').hidden = user.role !== "admin";
+}
+
+async function startSession() {
+  await refreshIdentity();
   document.body.classList.remove("signed-out");
   main.prepend(document.querySelector(".notice"));
   mobileMenu.hidden = false;
   showProjectMode(false);
-  document.querySelector('[data-view="users"]').hidden = user.role !== "admin";
   document.getElementById("auth").hidden = true;
   document.getElementById("session").hidden = false;
   document.getElementById("view").hidden = false;
@@ -335,7 +351,8 @@ function showProfile() {
     details.open = false;
   }
   passwordForm.reset();
-  document.getElementById("profile-person").replaceChildren(personCard(user, roles[user.role] + " · @" + user.login));
+  document.getElementById("profile-person").replaceChildren(personCard(user, roleName(user) + " · @" + user.login));
+  deleteAccountButton.hidden = user.is_main_admin;
   profileForm.elements.first_name.value = user.first_name;
   profileForm.elements.last_name.value = user.last_name;
   profileForm.elements.email.value = user.email ?? "";
@@ -378,30 +395,40 @@ async function showUsers() {
   cleanupForm.reset();
   document.getElementById("user-count").textContent = `Всего аккаунтов · ${people.length}`;
 
+  setAdminOption(createUserForm);
+  document.getElementById("database-maintenance").hidden = !user.is_main_admin;
+  const template = document.getElementById("edit-user-template");
   for (const person of people) {
-    const template = document.getElementById("edit-user-template");
-    const actions = template.content.firstElementChild.cloneNode(true);
-    const form = actions.querySelector("form");
-    form.elements.first_name.value = person.first_name;
-    form.elements.last_name.value = person.last_name;
-    form.elements.login.value = person.login;
-    form.elements.email.value = person.email ?? "";
-    if (person.role === "admin") form.elements.role.closest("label").remove();
-    else form.elements.role.value = person.role;
+    const canManage = !person.is_main_admin && (user.is_main_admin || person.role !== "admin");
+    let actions = "—";
+    if (canManage) {
+      actions = template.content.firstElementChild.cloneNode(true);
+      const form = actions.querySelector("form");
+      form.elements.first_name.value = person.first_name;
+      form.elements.last_name.value = person.last_name;
+      form.elements.login.value = person.login;
+      form.elements.email.value = person.email ?? "";
+      setAdminOption(form);
+      form.elements.role.value = person.role;
+      form.addEventListener("submit", (event) => saveUser(event, person));
+      actions.querySelector("button.danger").addEventListener("click", () => deleteUser(person));
+      bindFormDialog(actions);
+    }
 
-    form.addEventListener("submit", (event) => saveUser(event, person.id));
-    actions.querySelector("button.danger").addEventListener("click", () => deleteUser(person));
-    bindFormDialog(actions);
-    addTableRow(rows, [personCell(person), person.email ?? "—", createBadge(roles[person.role], "role"), actions]);
+    addTableRow(rows, [personCell(person), person.email ?? "—", createBadge(roleName(person), "role"), actions]);
   }
   showEmptyTable(document.getElementById("user-list"), people.length ? "" : "Пользователей пока нет.");
   showView("users");
 }
 
-function createUser(event) {
+async function createUser(event) {
   event.preventDefault();
+  const body = formValues(createUserForm);
+  if (body.role === "admin" && !await askConfirmation(
+    "Назначение администратора", `Создать аккаунт @${body.login} с правами администратора?`, "Создать администратора", false,
+  )) return;
+
   run(async () => {
-    const body = formValues(createUserForm);
     body.email = body.email.trim() || null;
     await api("/users", { method: "POST", body });
     createUserForm.reset();
@@ -409,17 +436,22 @@ function createUser(event) {
   }, "Пользователь создан.");
 }
 
-function saveUser(event, userId) {
+async function saveUser(event, person) {
   event.preventDefault();
-  const form = event.currentTarget;
+  const body = formValues(event.currentTarget);
+  if (person.role !== body.role && (person.role === "admin" || body.role === "admin")) {
+    const promoting = body.role === "admin";
+    if (!await askConfirmation(
+      promoting ? "Назначение администратора" : "Снятие прав администратора",
+      promoting ? `Назначить @${person.login} администратором?` :
+        `Снять права администратора у @${person.login} и назначить роль «${roles[body.role]}»?`,
+      "Подтвердить", !promoting,
+    )) return;
+  }
+
   run(async () => {
-    const body = formValues(form);
     body.email = body.email.trim() || null;
-    const updated = await api(`/users/${userId}`, { method: "PATCH", body });
-    if (updated.id === user.id) {
-      user = updated;
-      showIdentity();
-    }
+    await api(`/users/${person.id}`, { method: "PATCH", body });
     await showUsers();
   }, "Пользователь сохранён.");
 }
@@ -477,12 +509,26 @@ document.getElementById("open-login").addEventListener("click", () => {
   loginForm.elements.login.focus();
 });
 document.querySelector('[data-view="projects"]').addEventListener("click", () => run(async () => {
+  await refreshIdentity();
   await showProjects(currentProject?.id);
   showProjectMode(false);
 }));
-document.querySelector('[data-view="users"]').addEventListener("click", () => run(showUsers));
-document.querySelector('[data-view="profile"]').addEventListener("click", () => run(showProfile));
-document.getElementById("logout").addEventListener("click", () => {
+document.querySelector('[data-view="users"]').addEventListener("click", () => run(async () => {
+  await refreshIdentity();
+  if (user.role === "admin") await showUsers();
+  else {
+    await showProjects(currentProject?.id);
+    showProjectMode(false);
+  }
+}));
+document.querySelector('[data-view="profile"]').addEventListener("click", () => run(async () => {
+  await refreshIdentity();
+  showProfile();
+}));
+document.getElementById("logout").addEventListener("click", async () => {
+  if (!await askConfirmation(
+    "Выход из аккаунта", "Вы действительно хотите выйти из аккаунта?", "Выйти", false,
+  )) return;
   showLogin();
   message("Вы вышли из аккаунта.");
 });

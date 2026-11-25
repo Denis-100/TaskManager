@@ -13,6 +13,7 @@ from backend.api.schemas import (
     Credentials,
     PasswordChange,
     ProfileUpdate,
+    Role,
     UserCreate,
     UserRead,
 )
@@ -60,13 +61,14 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     return user
 
 
-def create_account(body: UserCreate, session: Session) -> User:
+def create_account(body: UserCreate, session: Session, *, role: Role = "user") -> User:
     user = User(
         login=body.login,
         first_name=body.first_name,
         last_name=body.last_name,
         email=body.email,
         password_hash=hash_password(body.password.get_secret_value()),
+        role=role,
     )
     session.add(user)
     session.commit()
@@ -133,14 +135,22 @@ def user_manages_projects(session: Session, user_id: int) -> bool:
     return project_id is not None
 
 
-def lock_administrators(session: Session) -> list[int]:
-    # Account deletion and database cleanup must leave at least one administrator.
+def lock_administrators(session: Session) -> None:
+    # Serialize administrative user changes and database cleanup.
     query = select(User.id).where(User.role == "admin").order_by(User.id)
-    return list(session.scalars(query.with_for_update()))
+    session.scalars(query.with_for_update()).all()
+
+
+def lock_admin_actor(session: Session, actor: User) -> User:
+    lock_administrators(session)
+    current = session.get(User, actor.id, populate_existing=True)
+    if current is None:
+        raise unauthorized()
+    return require_admin(current)
 
 
 def delete_account(session: Session, actor: User, user_id: int) -> None:
-    admin_ids = lock_administrators(session)
+    lock_administrators(session)
     current_actor = session.get(User, actor.id, populate_existing=True)
     if current_actor is None:
         raise unauthorized()
@@ -150,8 +160,12 @@ def delete_account(session: Session, actor: User, user_id: int) -> None:
     user = session.get(User, user_id, with_for_update=True, populate_existing=True)
     if user is None:
         raise HTTPException(404, "User not found.")
-    if user.role == "admin" and len(admin_ids) <= 1:
-        raise HTTPException(403, "The last administrator cannot be deleted.")
+    if user.is_main_admin:
+        raise HTTPException(403, "The main administrator cannot be deleted.")
+    if user.role == "admin" and user_id != actor.id and not current_actor.is_main_admin:
+        raise HTTPException(
+            403, "Only the main administrator can manage other administrators."
+        )
     if user_manages_projects(session, user_id):
         raise HTTPException(
             409, "Reassign the user's projects before deleting the user."

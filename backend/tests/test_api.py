@@ -107,7 +107,10 @@ def test_user_crud_and_validation(client, admin):
     )
     assert updated.json()["role"] == "manager"
     assert updated.json()["first_name"] == "Alice"
-    assert client.patch(path, json={"role": "admin"}, headers=admin).status_code == 422
+    assert (
+        client.patch(path, json={"role": "admin"}, headers=admin).json()["role"]
+        == "admin"
+    )
     assert client.delete(path, headers=admin).status_code == 204
     assert client.get(path, headers=admin).status_code == 404
 
@@ -289,7 +292,11 @@ def test_directory_and_member_visibility(client, sign_in, admin):
     member = sign_in("ivan", PASSWORD)
     assert client.get("/users/directory", headers=member).status_code == 403
     assert client.get("/users", headers=lead).status_code == 403
-    expected = {key: value for key, value in user.items() if key != "email"}
+    expected = {
+        key: value
+        for key, value in user.items()
+        if key not in {"email", "is_main_admin"}
+    }
     for query in ("Иван", "петров", "IVAN", "Петров Иван", "Иван ivan"):
         assert client.get(
             "/users/directory", params={"q": query, "role": "user"}, headers=lead
@@ -339,6 +346,7 @@ def test_profile_and_account_deletion(client, sign_in, admin):
         "id": user_id,
         "login": "ivan",
         "role": "user",
+        "is_main_admin": False,
     }
     assert (
         client.patch("/auth/me", json={"role": "admin"}, headers=headers).status_code
@@ -389,12 +397,11 @@ def test_profile_and_account_deletion(client, sign_in, admin):
     )
 
 
-def test_other_admin_can_be_deleted(client, sign_in, admin, database):
-    from sqlalchemy import update
-
+def test_other_admin_can_be_deleted(client, sign_in, admin):
     other_id = register(client, "backup")
-    with database.begin() as connection:
-        connection.execute(update(User).where(User.id == other_id).values(role="admin"))
+    response = client.patch(f"/users/{other_id}", json={"role": "admin"}, headers=admin)
+    assert response.status_code == 200
+
     other = sign_in("backup", PASSWORD)
     assert client.delete(f"/users/{other_id}", headers=admin).status_code == 204
     assert client.get("/auth/me", headers=other).status_code == 401
@@ -478,3 +485,157 @@ def test_manager_transfer_keeps_data_and_allows_account_deletion(
     assert client.get("/auth/me", headers=lead).status_code == 401
     assert client.get(path, headers=successor).json()["manager_id"] == second
     assert client.get(task_path, headers=successor).json()["assigned_to_id"] == member
+
+
+def test_main_administrator_and_admin_permissions(client, sign_in, admin):
+    main = client.get("/auth/me", headers=admin).json()
+    assert main["is_main_admin"] is True
+    main_path = f"/users/{main['id']}"
+
+    first = register(client, "operator")
+    participant = register(client, "participant")
+    first_path, participant_path = f"/users/{first}", f"/users/{participant}"
+    operator = sign_in("operator", PASSWORD)
+    assert client.get("/users", headers=operator).status_code == 403
+    response = client.patch(first_path, json={"role": "admin"}, headers=admin)
+    assert response.status_code == 200
+    assert response.json()["is_main_admin"] is False
+    assert client.get("/users", headers=operator).status_code == 200
+
+    response = client.post(
+        "/users", json={**account("backup"), "role": "admin"}, headers=admin
+    )
+    assert response.status_code == 201
+    assert response.json()["is_main_admin"] is False
+    backup_path = f"/users/{response.json()['id']}"
+
+    for path in (main_path, backup_path):
+        for changes in ({"role": "user"}, {"first_name": "Denied"}):
+            assert client.patch(path, json=changes, headers=operator).status_code == 403
+        assert client.delete(path, headers=operator).status_code == 403
+    assert (
+        client.patch(main_path, json={"role": "manager"}, headers=admin).status_code
+        == 403
+    )
+    assert client.delete(main_path, headers=admin).status_code == 403
+    assert client.delete("/auth/me", headers=admin).status_code == 403
+    assert (
+        client.patch(
+            participant_path, json={"role": "admin"}, headers=operator
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/users", json={**account("denied"), "role": "admin"}, headers=operator
+        ).status_code
+        == 403
+    )
+
+    assert (
+        client.patch(
+            participant_path, json={"role": "manager"}, headers=operator
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            participant_path, json={"first_name": "Updated"}, headers=operator
+        ).status_code
+        == 200
+    )
+    project = client.post(
+        "/projects",
+        json={"name": "Admin project", "manager_id": first},
+        headers=operator,
+    )
+    assert project.status_code == 201
+    project_id = project.json()["id"]
+    members = f"/projects/{project_id}/members"
+    assert (
+        client.post(
+            members, json={"user_id": participant}, headers=operator
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/tasks",
+            json={"project_id": project_id, "title": "Admin task"},
+            headers=operator,
+        ).status_code
+        == 201
+    )
+
+    assert (
+        client.patch(
+            "/auth/me", json={"first_name": "Own profile"}, headers=operator
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/auth/change-password",
+            json={
+                "old_password": PASSWORD,
+                "new_password": "updated-password-2026",
+            },
+            headers=operator,
+        ).status_code
+        == 204
+    )
+
+    assert (
+        client.patch(first_path, json={"role": "user"}, headers=admin).status_code
+        == 409
+    )
+    assert (
+        client.patch(first_path, json={"role": "manager"}, headers=admin).status_code
+        == 200
+    )
+    assert client.get("/auth/me", headers=operator).json()["role"] == "manager"
+    assert client.get("/users", headers=operator).status_code == 403
+    assert (
+        client.patch(
+            f"/projects/{project_id}", json={"name": "Managed"}, headers=operator
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(backup_path, json={"role": "user"}, headers=admin).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            "/auth/me", json={"first_name": "Main profile"}, headers=admin
+        ).status_code
+        == 200
+    )
+
+
+def test_main_administrator_flag_is_read_only(client, admin):
+    user_id = register(client, "example")
+    assert (
+        client.post(
+            "/auth/register", json={**account("denied"), "is_main_admin": True}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/users", json={**account("denied"), "is_main_admin": True}, headers=admin
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            "/auth/me", json={"is_main_admin": False}, headers=admin
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            f"/users/{user_id}", json={"is_main_admin": True}, headers=admin
+        ).status_code
+        == 422
+    )

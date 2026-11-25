@@ -86,6 +86,13 @@ def test_cleanup_permissions_password_and_retained_admin(
         )
     admin_candidate = sign_in("demo_max", PASSWORD)
     before = counts(database)
+    response = client.post(path, json={"password": PASSWORD}, headers=admin_candidate)
+    assert response.status_code == 403
+    assert (
+        response.json()["detail"]
+        == "Only the main administrator can clear the database."
+    )
+    assert profile["is_main_admin"] is True
 
     assert client.post(path, json={"password": current_password}).status_code == 401
     for headers in (member, manager):

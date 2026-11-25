@@ -8,18 +8,17 @@ from backend.api.auth import (
     create_account,
     delete_account,
     get_current_user,
-    lock_administrators,
+    lock_admin_actor,
     require_admin,
-    unauthorized,
     user_manages_projects,
 )
 from backend.api.dependencies import get_session
 from backend.api.schemas import (
     MAX_ID,
+    AdminUserCreate,
     ClearDatabase,
     PublicUser,
     Role,
-    UserCreate,
     UserRead,
     UserUpdate,
 )
@@ -31,11 +30,16 @@ router = APIRouter(prefix="/users", tags=["Users"])
 
 @router.post("", response_model=UserRead, status_code=201)
 def create_user(
-    body: UserCreate,
+    body: AdminUserCreate,
     session: Session = Depends(get_session),
     admin: User = Depends(require_admin),
 ) -> User:
-    return create_account(body, session)
+    admin = lock_admin_actor(session, admin)
+    if body.role == "admin" and not admin.is_main_admin:
+        raise HTTPException(
+            403, "Only the main administrator can manage other administrators."
+        )
+    return create_account(body, session, role=body.role)
 
 
 @router.get("", response_model=list[UserRead])
@@ -80,16 +84,15 @@ def clear_database(
     session: Session = Depends(get_session),
     admin: User = Depends(require_admin),
 ) -> None:
-    admin_id = admin.id
-    if admin_id not in lock_administrators(session):
-        raise unauthorized()
-    current = session.get(User, admin_id, populate_existing=True)
+    current = lock_admin_actor(session, admin)
+    if not current.is_main_admin:
+        raise HTTPException(403, "Only the main administrator can clear the database.")
     if not verify_password(body.password.get_secret_value(), current.password_hash):
         raise HTTPException(403, "Incorrect current password.")
 
     # Project deletion cascades to its tasks and memberships.
     session.execute(delete(Project))
-    session.execute(delete(User).where(User.id != admin_id))
+    session.execute(delete(User).where(User.id != current.id))
     session.commit()
 
 
@@ -112,19 +115,25 @@ def update_user(
     session: Session = Depends(get_session),
     admin: User = Depends(require_admin),
 ) -> User:
-    # A role change and a project transfer must check the same user in turn.
-    if body.role is not None:
-        user = session.get(User, user_id, with_for_update=True, populate_existing=True)
-    else:
-        user = session.get(User, user_id)
+    admin = lock_admin_actor(session, admin)
+    user = session.get(User, user_id, with_for_update=True, populate_existing=True)
     if user is None:
         raise HTTPException(404, "User not found.")
+    if user.is_main_admin:
+        raise HTTPException(
+            403, "Edit the main administrator through their own profile."
+        )
+    if (user.role == "admin" or body.role == "admin") and not admin.is_main_admin:
+        raise HTTPException(
+            403, "Only the main administrator can manage other administrators."
+        )
 
     if body.role is not None:
-        if user.role == "admin":
-            raise HTTPException(403, "The administrator role is fixed.")
-        demoting_manager = user.role == "manager" and body.role == "user"
-        if demoting_manager and user_manages_projects(session, user_id):
+        if (
+            body.role == "user"
+            and user.role != "user"
+            and user_manages_projects(session, user_id)
+        ):
             raise HTTPException(
                 409, "Reassign the user's projects before removing their manager role."
             )

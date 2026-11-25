@@ -30,12 +30,7 @@ class RequestBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     @field_validator(
-        "login",
-        "first_name",
-        "last_name",
-        "email",
-        "name",
-        "title",
+        "login", "first_name", "last_name", "email", "name", "title", "description",
         mode="before",
         check_fields=False,
     )
@@ -46,7 +41,13 @@ class RequestBody(BaseModel):
         return value
 
     @field_validator(
-        "login", "first_name", "last_name", "email", "name", "title", "description",
+        "login",
+        "first_name",
+        "last_name",
+        "email",
+        "name",
+        "title",
+        "description",
         check_fields=False,
     )
     @classmethod
@@ -86,6 +87,10 @@ class UserCreate(Credentials):
     validate_new_password = field_validator("password")(check_new_password)
 
 
+class AdminUserCreate(UserCreate):
+    role: Role = "user"
+
+
 class PasswordChange(RequestBody):
     old_password: SecretStr = Field(min_length=1, max_length=1024)
     new_password: SecretStr = Field(min_length=12, max_length=1024)
@@ -111,7 +116,7 @@ class ProfileUpdate(RequestBody):
 
 class UserUpdate(ProfileUpdate):
     login: str = Field(default=None, min_length=1, max_length=50)
-    role: Literal["manager", "user"] = None
+    role: Role = None
 
 
 class PublicUser(ReadModel):
@@ -124,6 +129,7 @@ class PublicUser(ReadModel):
 
 class UserRead(PublicUser):
     email: str | None
+    is_main_admin: bool
 
 
 class ProjectCreate(RequestBody):

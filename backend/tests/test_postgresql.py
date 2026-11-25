@@ -37,11 +37,23 @@ def test_startup_creates_tables_and_initial_admin(database, jwt_secret):
     assert inspect(database).get_table_names() == []
 
     with TestClient(create_app(database.url, jwt_secret)) as client:
-        response = client.post("/auth/login", json={"login": "admin", "password": "admin"})
+        response = client.post(
+            "/auth/login", json={"login": "admin", "password": "admin"}
+        )
         assert response.status_code == 200
         assert set(inspect(database).get_table_names()) == {
-            "users", "projects", "project_members", "tasks",
+            "users",
+            "projects",
+            "project_members",
+            "tasks",
         }
+
+    with TestClient(create_app(database.url, jwt_secret)):
+        with database.connect() as connection:
+            rows = connection.execute(
+                select(User.login, User.role, User.is_main_admin)
+            ).all()
+            assert rows == [("admin", "admin", True)]
 
 
 def test_startup_preserves_existing_database_and_admin_password(database, jwt_secret):
@@ -51,10 +63,11 @@ def test_startup_preserves_existing_database_and_admin_password(database, jwt_se
         user_id = connection.scalar(
             insert(User)
             .values(
-                login="existing_admin",
+                login="admin",
                 first_name="Existing",
                 last_name="Admin",
                 role="admin",
+                is_main_admin=True,
                 password_hash=hash_password(password),
             )
             .returning(User.id)
@@ -64,7 +77,9 @@ def test_startup_preserves_existing_database_and_admin_password(database, jwt_se
             .values(name="Existing project", manager_id=user_id)
             .returning(Project.id)
         )
-        connection.execute(insert(ProjectMember).values(project_id=project_id, user_id=user_id))
+        connection.execute(
+            insert(ProjectMember).values(project_id=project_id, user_id=user_id)
+        )
         task_id = connection.scalar(
             insert(Task)
             .values(title="Existing task", project_id=project_id)
@@ -74,7 +89,7 @@ def test_startup_preserves_existing_database_and_admin_password(database, jwt_se
     for _ in range(2):
         with TestClient(create_app(database.url, jwt_secret)) as client:
             response = client.post(
-                "/auth/login", json={"login": "existing_admin", "password": password}
+                "/auth/login", json={"login": "admin", "password": password}
             )
             assert response.status_code == 200
             assert (

@@ -1,4 +1,5 @@
-from sqlalchemy import func, select
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -10,25 +11,28 @@ def initialize_database(engine: Engine) -> None:
     Base.metadata.create_all(engine)
 
     with Session(engine) as session:
-        admin_id = session.scalar(select(User.id).where(User.role == "admin").limit(1))
-        if admin_id is not None:
+        main_admin = select(User.id).where(User.is_main_admin)
+        if session.scalar(main_admin) is not None:
             return
 
         if engine.url.host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError(
-                "Первого администратора можно создать только в локальной БД."
-            )
-        if session.scalar(select(User.id).where(func.lower(User.login) == "admin")):
-            raise ValueError(
-                "Логин admin уже занят пользователем без роли администратора."
+                "Главного администратора можно создать только в локальной БД."
             )
 
-        admin = User(
-            login="admin",
-            first_name="System",
-            last_name="Administrator",
-            password_hash=hash_password("admin"),
-            role="admin",
+        statement = (
+            insert(User)
+            .values(
+                login="admin",
+                first_name="System",
+                last_name="Administrator",
+                password_hash=hash_password("admin"),
+                role="admin",
+                is_main_admin=True,
+            )
+            .on_conflict_do_nothing()
         )
-        session.add(admin)
+        session.execute(statement)
+        if session.scalar(main_admin) is None:
+            raise ValueError("Логин admin уже занят другим аккаунтом.")
         session.commit()
