@@ -20,6 +20,54 @@ const createTaskForm = document.getElementById("create-task-form");
 let currentProject = null;
 
 
+const projectsView = document.getElementById("projects-view");
+const projectMenu = document.getElementById("project-menu");
+const openProject = document.getElementById("open-project");
+const detailStats = document.getElementById("detail-stats");
+
+function showProjectTab(name) {
+  projectsView.dataset.projectTab = name;
+  for (const button of document.querySelectorAll("[data-project-tab]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.projectTab === name));
+  }
+}
+
+function showProjectMode(detail) {
+  projectsView.classList.toggle("project-detail", detail);
+  document.getElementById("back-to-projects").hidden = !detail;
+  openProject.hidden = detail;
+  if (detail) detailStats.append(projectStats);
+  else openProject.before(projectStats);
+  document.getElementById("project-mobile-tabs").hidden = !detail;
+  projectMenu.removeAttribute("open");
+  showProjectTab("tasks");
+}
+
+function renderProjectChoices(projects, selected, people) {
+  const choices = document.getElementById("project-choices");
+  choices.replaceChildren();
+  for (const project of projects) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "project-choice";
+    const active = project.id === selected.id;
+    button.setAttribute("aria-pressed", String(active));
+    const title = document.createElement("strong");
+    title.textContent = project.name;
+    const manager = people.find((person) => person.id === project.manager_id);
+    button.append(title);
+    if (manager) {
+      const detail = document.createElement("small");
+      detail.textContent = `${manager.first_name} ${manager.last_name}`;
+      button.append(detail);
+    }
+    button.addEventListener("click", () => {
+      if (!active) run(() => showProjects(project.id));
+    });
+    choices.append(button);
+  }
+}
+
 function fillOptions(select, options, selected = "") {
   select.replaceChildren();
   for (const [value, label] of options) {
@@ -101,7 +149,8 @@ async function showProjects(projectId) {
   }
 
   projectSelect.closest("label").hidden = !project;
-  document.getElementById("project-controls").hidden = !project && !canCreate;
+  document.getElementById("project-sidebar").hidden = !project;
+  if (!project) showProjectMode(false);
   document.getElementById("no-projects").hidden = Boolean(project);
   document.getElementById("project-info").hidden = !project;
   taskPanel.hidden = memberPanel.hidden = projectStats.hidden = !project;
@@ -109,6 +158,7 @@ async function showProjects(projectId) {
     fillOptions(projectSelect, availableProjects.map((item) => [item.id, item.name]), project.id);
     const manage = user.role === "admin" || (user.role === "manager" && project.manager_id === user.id);
     const projectPeople = members.map((member) => member.user);
+    renderProjectChoices(availableProjects, project, people.length ? people : projectPeople);
     renderProject(project, projectPeople, people, manage);
     renderTaskCounts(tasks);
     renderTasks(tasks, projectPeople, manage);
@@ -120,8 +170,10 @@ async function showProjects(projectId) {
 function renderProject(project, members, people, manage) {
   const manager = members.find((person) => person.id === project.manager_id);
   document.getElementById("project-name").textContent = project.name;
-  document.getElementById("project-manager").textContent = "Руководитель: " + (manager ? userName(manager) : "Недоступен");
-  document.getElementById("project-description").textContent = project.description || "Описание отсутствует.";
+  const managerInfo = document.getElementById("project-manager");
+  managerInfo.replaceChildren(manager ? personCard(manager, "Руководитель проекта") : "Руководитель недоступен");
+  document.getElementById("project-actions").hidden = !manage;
+  projectMenu.removeAttribute("open");
   editProjectDetails.hidden = transferProjectDetails.hidden = !manage;
   editProjectDetails.open = transferProjectDetails.open = false;
   if (!manage) return;
@@ -162,13 +214,13 @@ function saveProject(event) {
   }, "Проект сохранён.");
 }
 
-function transferProject(event) {
+async function transferProject(event) {
   event.preventDefault();
   const project = currentProject;
   const select = transferForm.elements.manager_id;
   if (!select.value) return;
   const managerName = select.selectedOptions[0].textContent;
-  if (!confirm(`Передать проект «${project.name}» пользователю ${managerName}?`)) return;
+  if (!await askConfirmation("Передать проект?", `«${project.name}» — ${managerName}.`, "Передать проект", false)) return;
 
   run(async () => {
     await api(`/projects/${project.id}`, {
@@ -179,11 +231,12 @@ function transferProject(event) {
   }, "Проект передан.");
 }
 
-function deleteProject() {
+async function deleteProject() {
   const project = currentProject;
-  if (!confirm(`Удалить проект «${project.name}» и его задачи?`)) return;
+  if (!await askConfirmation("Удалить проект?", `Проект «${project.name}» и его задачи будут удалены.`, "Удалить проект")) return;
   run(async () => {
     await api(`/projects/${project.id}`, { method: "DELETE" });
+    showProjectMode(false);
     await showProjects();
   }, "Проект удалён.");
 }
@@ -211,7 +264,7 @@ function renderMembers(project, members, people, manage) {
       action.textContent = "Исключить";
       action.addEventListener("click", () => removeMember(project.id, person));
     }
-    addTableRow(rows, [userName(person), roles[person.role], action]);
+    addTableRow(rows, [personCell(person), createBadge(roles[person.role], "role"), action]);
   }
   showEmptyTable(memberPanel, members.length ? "" : "Участников пока нет.");
 }
@@ -226,8 +279,8 @@ function addMember(event) {
   }, "Участник добавлен.");
 }
 
-function removeMember(projectId, person) {
-  if (!confirm(`Исключить ${userName(person)} из проекта?`)) return;
+async function removeMember(projectId, person) {
+  if (!await askConfirmation("Исключить участника?", userName(person), "Исключить")) return;
   run(async () => {
     await api(`/projects/${projectId}/members/${person.id}`, { method: "DELETE" });
     await showProjects(projectId);
@@ -304,8 +357,8 @@ function updateTaskStatus(event, task) {
   }, "Статус сохранён.");
 }
 
-function deleteTask(task) {
-  if (!confirm(`Удалить задачу «${task.title}»?`)) return;
+async function deleteTask(task) {
+  if (!await askConfirmation("Удалить задачу?", `Задача «${task.title}» будет удалена.`, "Удалить задачу")) return;
   run(async () => {
     await api(`/tasks/${task.id}`, { method: "DELETE" });
     await showProjects(task.project_id);
@@ -354,6 +407,7 @@ function renderTasks(tasks, assignees, manage) {
     const statusAction = card.querySelector(".task-status-action");
     if (manage || task.assigned_to_id === user.id) {
       const statusForm = statusAction.querySelector("form");
+      bindFormDialog(statusAction);
       statusForm.elements.status.value = task.status;
       statusForm.addEventListener("submit", (event) => updateTaskStatus(event, task));
     } else {
@@ -367,32 +421,27 @@ function renderTasks(tasks, assignees, manage) {
       fillTaskForm(form, assignees, task);
       form.addEventListener("submit", (event) => updateTask(event, task));
       form.querySelector(".task-remove-button").addEventListener("click", () => deleteTask(task));
-      editButton.addEventListener("click", () => {
-        editPanel.hidden = !editPanel.hidden;
-        editButton.setAttribute("aria-expanded", String(!editPanel.hidden));
-      });
-      form.querySelector(".task-edit-cancel").addEventListener("click", () => {
-        editPanel.hidden = true;
-        editButton.setAttribute("aria-expanded", "false");
-        editButton.focus();
-      });
+      editButton.setAttribute("aria-haspopup", "dialog");
+      editButton.addEventListener("click", () => openAction(editButton.textContent, editButton, [form]));
     } else {
       editButton.remove();
       editPanel.remove();
     }
     const actions = card.querySelector(".task-card-actions");
-    if (!actions.children.length) actions.hidden = true;
+    if (!actions.children.length) actions.closest("details").hidden = true;
 
     const assignee = assignees.find((person) => person.id === task.assigned_to_id);
     let assigneeName = "Без исполнителя";
     if (task.assigned_to_id !== null) {
-      assigneeName = assignee ? userName(assignee) : "Недоступен";
+      assigneeName = assignee ? `${assignee.first_name} ${assignee.last_name}` : "Недоступен";
     }
     card.querySelector(".task-assignee strong").textContent = assigneeName;
     card.querySelector(".task-status").append(createBadge(statuses[task.status], task.status));
     card.querySelector(".task-priority").append(createBadge(priorities[task.priority], task.priority));
     card.querySelector(".task-deadline strong").textContent =
-      task.deadline ? new Date(task.deadline).toLocaleString("ru-RU") : "—";
+      task.deadline ? new Intl.DateTimeFormat("ru-RU", {
+        day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+      }).format(new Date(task.deadline)) : "—";
 
     card.dataset.status = task.status;
     card.dataset.priority = task.priority;
@@ -428,4 +477,30 @@ transferForm.addEventListener("submit", transferProject);
 memberForm.addEventListener("submit", addMember);
 createTaskForm.addEventListener("submit", createTask);
 document.getElementById("delete-project").addEventListener("click", deleteProject);
+for (const button of projectMenu.querySelectorAll("[data-project-action]")) {
+  button.addEventListener("click", () => {
+    const source = document.getElementById(button.dataset.projectAction);
+    openAction(button.textContent, button, Array.from(source.children).slice(1).filter((node) => !node.hidden));
+  });
+}
 document.getElementById("task-filters").addEventListener("change", filterTasks);
+document.getElementById("open-project").addEventListener("click", () => {
+  showProjectMode(true);
+  document.getElementById("back-to-projects").focus();
+});
+document.getElementById("back-to-projects").addEventListener("click", () => {
+  showProjectMode(false);
+  document.getElementById("open-project").focus();
+});
+for (const button of document.querySelectorAll("[data-project-tab]")) {
+  button.addEventListener("click", () => showProjectTab(button.dataset.projectTab));
+}
+const filterButton = document.getElementById("toggle-filters");
+filterButton.addEventListener("click", () => {
+  filterButton.setAttribute("aria-expanded", String(filterButton.getAttribute("aria-expanded") !== "true"));
+});
+document.addEventListener("click", (event) => {
+  for (const menu of document.querySelectorAll(".action-menu[open]")) {
+    if (!menu.contains(event.target)) menu.removeAttribute("open");
+  }
+});

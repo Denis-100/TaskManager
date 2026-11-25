@@ -1,6 +1,8 @@
 "use strict";
 
 const errorMessages = {
+  "Invalid login or password.": "Неверный логин или пароль.",
+  "The database is busy. Try again.": "База занята. Повторите попытку.",
   "This email is already in use.": "Этот email уже используется.",
   "Incorrect current password.": "Неверный текущий пароль.",
   "The last administrator cannot be deleted.": "Нельзя удалить последнего администратора.",
@@ -22,14 +24,106 @@ const cleanupForm = document.getElementById("cleanup");
 const openCleanupButton = document.getElementById("open-cleanup");
 const tabs = document.querySelectorAll("#session button[data-view]");
 const deleteAccountButton = document.getElementById("delete-account");
-const deleteAccountConfirmation = document.getElementById("delete-account-confirmation");
-const confirmDeleteAccountButton = document.getElementById("confirm-delete-account");
 let user = null;
 const main = document.querySelector("main");
 const header = document.querySelector("header");
 
+const actionDialog = document.getElementById("action-dialog");
+const confirmDialog = document.getElementById("confirm-dialog");
+const dialogContent = document.getElementById("dialog-content");
+const dialogError = document.getElementById("dialog-error");
+const mobileMenu = document.getElementById("mobile-menu");
+const session = document.getElementById("session");
+let dialogFields = [];
+let dialogOpener;
+
+function setMobileMenu(open) {
+  mobileMenu.setAttribute("aria-expanded", String(open));
+  session.classList.toggle("menu-open", open);
+}
+
+function showAuth(registering) {
+  loginForm.hidden = registering;
+  registrationForm.hidden = !registering;
+  document.getElementById("open-registration").hidden = registering;
+  document.getElementById("open-login").hidden = !registering;
+  document.getElementById("auth-title").textContent = registering ? "Создать аккаунт" : "Вход";
+  document.getElementById("auth-description").textContent = registering
+    ? "Заполните данные для регистрации." : "Войдите в свой аккаунт TaskManager.";
+}
+
+function closeAction() {
+  if (!actionDialog.open) return;
+  dialogContent.querySelector(".dialog-actions")?.remove();
+  for (const [marker, field] of dialogFields) marker.replaceWith(field);
+  dialogFields = [];
+  cleanupForm.hidden = true;
+  dialogContent.replaceChildren();
+  actionDialog.close();
+  if (dialogOpener?.isConnected && !main.inert) dialogOpener.focus();
+}
+
+function openAction(title, opener, fields) {
+  closeAction();
+  const menu = opener.closest(".action-menu");
+  dialogOpener = menu?.querySelector("summary") ?? opener;
+  menu?.removeAttribute("open");
+  document.getElementById("dialog-title").textContent = title;
+  dialogError.hidden = true;
+  dialogError.textContent = "";
+  dialogFields = fields.map((field) => {
+    const marker = document.createComment("dialog field");
+    field.before(marker);
+    dialogContent.append(field);
+    return [marker, field];
+  });
+
+  const submit = dialogContent.querySelector('button[type="submit"]');
+  const footer = document.createElement("div");
+  footer.className = "dialog-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Отмена";
+  cancel.addEventListener("click", closeAction);
+  footer.append(cancel);
+  if (submit) {
+    const marker = document.createComment("submit button");
+    submit.before(marker);
+    dialogFields.unshift([marker, submit]);
+    footer.append(submit);
+    marker.after(footer);
+  } else {
+    dialogContent.append(footer);
+  }
+  actionDialog.showModal();
+}
+
+function bindFormDialog(details) {
+  const trigger = details.querySelector("summary");
+  trigger.setAttribute("aria-haspopup", "dialog");
+  trigger.addEventListener("click", (event) => {
+    event.preventDefault();
+    openAction(trigger.textContent, trigger, Array.from(details.children).slice(1).filter((node) => !node.hidden));
+  });
+}
+
+function askConfirmation(title, description, label, dangerous = true) {
+  document.getElementById("confirm-title").textContent = title;
+  document.getElementById("confirm-description").textContent = description;
+  const confirmButton = document.getElementById("confirm-action");
+  confirmButton.textContent = label;
+  confirmButton.classList.toggle("danger", dangerous);
+  confirmButton.classList.toggle("primary", !dangerous);
+  confirmDialog.returnValue = "";
+  return new Promise((resolve) => {
+    confirmDialog.addEventListener("close", () => resolve(confirmDialog.returnValue === "confirm"), { once: true });
+    confirmDialog.showModal();
+  });
+}
+
 function message(text, error = false) {
   const status = document.getElementById("status");
+  status.dataset.kind = text === "Загрузка…" ? "loading" : error ? "error" : "success";
   status.textContent = text;
   status.hidden = !text;
   status.dataset.error = String(error);
@@ -39,11 +133,16 @@ function showLogin() {
   sessionStorage.removeItem(tokenKey);
   user = null;
   resetProjectFilters();
+  closeAction();
   document.getElementById("user-rows").replaceChildren();
   passwordForm.reset();
   createUserForm.reset();
-  closeCleanup();
-  hideDeleteAccountConfirmation();
+  cleanupForm.reset();
+  setMobileMenu(false);
+  mobileMenu.hidden = true;
+  document.body.classList.add("signed-out");
+  document.getElementById("auth-notice").append(document.querySelector(".notice"));
+  showAuth(false);
   const identity = document.getElementById("identity");
   identity.textContent = "";
   identity.removeAttribute("title");
@@ -99,15 +198,23 @@ async function api(path, { method = "GET", body, authenticated = true } = {}) {
 
 async function run(action, success = "") {
   if (main.inert) return;
-  header.inert = main.inert = true;
+  header.inert = main.inert = actionDialog.inert = true;
+  dialogError.hidden = true;
   try {
     message("Загрузка…");
     await action();
+    closeAction();
     message(success);
   } catch (error) {
-    message(error.message, true);
+    if (actionDialog.open) {
+      message("");
+      dialogError.textContent = error.message;
+      dialogError.hidden = false;
+    } else {
+      message(error.message, true);
+    }
   } finally {
-    header.inert = main.inert = false;
+    header.inert = main.inert = actionDialog.inert = false;
   }
 }
 
@@ -120,6 +227,7 @@ function userName(person) {
 }
 
 function showView(name) {
+  setMobileMenu(false);
   for (const tab of tabs) {
     const active = tab.dataset.view === name;
     document.getElementById(tab.dataset.view + "-view").hidden = !active;
@@ -154,15 +262,43 @@ function showEmptyTable(panel, emptyText) {
   empty.textContent = emptyText;
 }
 
+function personCard(person, secondary) {
+  const result = document.createDocumentFragment();
+  const avatar = document.createElement("span");
+  avatar.className = "avatar";
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.textContent = ((Array.from(person.first_name)[0] ?? "") + (Array.from(person.last_name)[0] ?? "")).toLocaleUpperCase();
+  const text = document.createElement("span");
+  text.className = "person-copy";
+  const name = document.createElement("strong");
+  name.textContent = `${person.first_name} ${person.last_name}`;
+  const detail = document.createElement("small");
+  detail.textContent = secondary;
+  text.append(name, detail);
+  result.append(avatar, text);
+  return result;
+}
+
+function personCell(person) {
+  const cell = document.createElement("div");
+  cell.className = "person";
+  cell.append(personCard(person, "@" + person.login));
+  return cell;
+}
+
 function showIdentity() {
   const identity = document.getElementById("identity");
-  identity.textContent = `${userName(user)} · ${roles[user.role]}`;
-  identity.title = identity.textContent;
+  identity.replaceChildren(personCard(user, roles[user.role]));
+  identity.title = userName(user);
 }
 
 async function startSession() {
   user = await api("/auth/me");
   showIdentity();
+  document.body.classList.remove("signed-out");
+  main.prepend(document.querySelector(".notice"));
+  mobileMenu.hidden = false;
+  showProjectMode(false);
   document.querySelector('[data-view="users"]').hidden = user.role !== "admin";
   document.getElementById("auth").hidden = true;
   document.getElementById("session").hidden = false;
@@ -189,17 +325,17 @@ function register(event) {
     body.email = body.email.trim() || null;
     await api("/auth/register", { method: "POST", body, authenticated: false });
     registrationForm.reset();
-    registrationForm.closest("details").open = false;
+    showAuth(false);
     loginForm.elements.login.value = body.login.trim();
   }, "Регистрация завершена. Войдите с указанным паролем.");
 }
 
 function showProfile() {
-  hideDeleteAccountConfirmation();
   for (const details of document.querySelectorAll("#profile-view details")) {
     details.open = false;
   }
   passwordForm.reset();
+  document.getElementById("profile-person").replaceChildren(personCard(user, roles[user.role] + " · @" + user.login));
   profileForm.elements.first_name.value = user.first_name;
   profileForm.elements.last_name.value = user.last_name;
   profileForm.elements.email.value = user.email ?? "";
@@ -226,12 +362,8 @@ function changePassword(event) {
   }, "Пароль изменён. Войдите с новым паролем.");
 }
 
-function hideDeleteAccountConfirmation() {
-  deleteAccountConfirmation.hidden = true;
-  deleteAccountButton.hidden = false;
-}
-
-function deleteAccount() {
+async function deleteAccount() {
+  if (!await askConfirmation("Удалить аккаунт?", "Ваш аккаунт будет удалён безвозвратно.", "Удалить аккаунт")) return;
   run(async () => {
     await api("/auth/me", { method: "DELETE" });
     showLogin();
@@ -243,8 +375,8 @@ async function showUsers() {
   const rows = document.getElementById("user-rows");
   rows.replaceChildren();
   createUserForm.reset();
-  createUserForm.closest("details").open = false;
-  closeCleanup();
+  cleanupForm.reset();
+  document.getElementById("user-count").textContent = `Всего аккаунтов · ${people.length}`;
 
   for (const person of people) {
     const template = document.getElementById("edit-user-template");
@@ -259,7 +391,8 @@ async function showUsers() {
 
     form.addEventListener("submit", (event) => saveUser(event, person.id));
     actions.querySelector("button.danger").addEventListener("click", () => deleteUser(person));
-    addTableRow(rows, [userName(person), person.email ?? "—", roles[person.role], actions]);
+    bindFormDialog(actions);
+    addTableRow(rows, [personCell(person), person.email ?? "—", createBadge(roles[person.role], "role"), actions]);
   }
   showEmptyTable(document.getElementById("user-list"), people.length ? "" : "Пользователей пока нет.");
   showView("users");
@@ -291,25 +424,13 @@ function saveUser(event, userId) {
   }, "Пользователь сохранён.");
 }
 
-function deleteUser(person) {
-  if (!confirm(`Удалить пользователя ${person.login}?`)) return;
+async function deleteUser(person) {
+  if (!await askConfirmation("Удалить пользователя?", userName(person), "Удалить пользователя")) return;
   run(async () => {
     await api(`/users/${person.id}`, { method: "DELETE" });
     if (person.id === user.id) showLogin();
     else await showUsers();
   }, "Пользователь удалён.");
-}
-
-function openCleanup() {
-  cleanupForm.hidden = false;
-  openCleanupButton.hidden = true;
-  cleanupForm.elements.password.focus();
-}
-
-function closeCleanup() {
-  cleanupForm.reset();
-  cleanupForm.hidden = true;
-  openCleanupButton.hidden = false;
 }
 
 function cleanDatabase(event) {
@@ -328,22 +449,37 @@ profileForm.addEventListener("submit", updateProfile);
 passwordForm.addEventListener("submit", changePassword);
 createUserForm.addEventListener("submit", createUser);
 cleanupForm.addEventListener("submit", cleanDatabase);
-deleteAccountButton.addEventListener("click", () => {
-  deleteAccountConfirmation.hidden = false;
-  deleteAccountButton.hidden = true;
-  document.getElementById("cancel-delete-account").focus();
+deleteAccountButton.addEventListener("click", deleteAccount);
+openCleanupButton.addEventListener("click", () => {
+  cleanupForm.reset();
+  cleanupForm.hidden = false;
+  openAction(openCleanupButton.textContent, openCleanupButton, [cleanupForm]);
+  cleanupForm.elements.password.focus();
 });
-confirmDeleteAccountButton.addEventListener("click", deleteAccount);
-document.getElementById("cancel-delete-account").addEventListener("click", () => {
-  hideDeleteAccountConfirmation();
-  deleteAccountButton.focus();
+document.querySelector(".dialog-close").addEventListener("click", closeAction);
+actionDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  if (!main.inert) closeAction();
 });
-openCleanupButton.addEventListener("click", openCleanup);
-document.getElementById("cancel-cleanup").addEventListener("click", () => {
-  closeCleanup();
-  openCleanupButton.focus();
+for (const form of [createProjectForm, editProjectForm, transferForm, memberForm,
+  createTaskForm, createUserForm, passwordForm]) {
+  bindFormDialog(form.closest("details"));
+}
+mobileMenu.addEventListener("click", () => setMobileMenu(!session.classList.contains("menu-open")));
+document.getElementById("open-registration").addEventListener("click", () => {
+  showAuth(true);
+  message("");
+  registrationForm.elements.first_name.focus();
 });
-document.querySelector('[data-view="projects"]').addEventListener("click", () => run(showProjects));
+document.getElementById("open-login").addEventListener("click", () => {
+  showAuth(false);
+  message("");
+  loginForm.elements.login.focus();
+});
+document.querySelector('[data-view="projects"]').addEventListener("click", () => run(async () => {
+  await showProjects(currentProject?.id);
+  showProjectMode(false);
+}));
 document.querySelector('[data-view="users"]').addEventListener("click", () => run(showUsers));
 document.querySelector('[data-view="profile"]').addEventListener("click", () => run(showProfile));
 document.getElementById("logout").addEventListener("click", () => {
@@ -351,8 +487,24 @@ document.getElementById("logout").addEventListener("click", () => {
   message("Вы вышли из аккаунта.");
 });
 
+const themeSelect = document.getElementById("theme-select");
+const themeColors = { rose: "#532e41", burgundy: "#3b1922", orange: "#502a1d" };
+
+function applyTheme(theme) {
+  const selected = Object.hasOwn(themeColors, theme) ? theme : "rose";
+  document.documentElement.dataset.theme = selected;
+  document.querySelector('meta[name="theme-color"]').content = themeColors[selected];
+  themeSelect.value = selected;
+}
+applyTheme(localStorage.getItem("taskmanager.theme"));
+themeSelect.addEventListener("change", () => {
+  localStorage.setItem("taskmanager.theme", themeSelect.value);
+  applyTheme(themeSelect.value);
+});
+
 if (sessionStorage.getItem(tokenKey)) {
   document.getElementById("auth").hidden = false;
+  document.getElementById("auth-notice").append(document.querySelector(".notice"));
   run(startSession);
 } else {
   showLogin();
