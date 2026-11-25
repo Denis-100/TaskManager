@@ -98,6 +98,11 @@ function openAction(title, opener, fields) {
   } else {
     dialogContent.append(footer);
   }
+  const deadline = dialogContent.querySelector('input[name="deadline"]');
+  if (deadline) {
+    deadline.setCustomValidity("");
+    setDeadlineMinimum(deadline);
+  }
   actionDialog.showModal();
 }
 

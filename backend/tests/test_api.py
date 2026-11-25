@@ -1,9 +1,10 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import jwt
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from backend.db.models import User
+from backend.api import tasks as task_api
+from backend.db.models import Task, User
 
 PASSWORD = "Example-password-2026"
 
@@ -440,7 +441,7 @@ def test_manager_transfer_keeps_data_and_allows_account_deletion(
             "project_id": project["id"],
             "title": "Keep",
             "assigned_to_id": member,
-            "deadline": "2027-01-01T00:00:00Z",
+            "deadline": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
         },
         headers=lead,
     ).json()
@@ -639,3 +640,82 @@ def test_main_administrator_flag_is_read_only(client, admin):
         ).status_code
         == 422
     )
+
+
+def test_task_deadline_rules(client, database, admin, monkeypatch):
+    now = datetime(2030, 1, 1, 12, 0, 40, tzinfo=UTC)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(task_api, "datetime", FixedClock)
+    admin_id = client.get("/auth/me", headers=admin).json()["id"]
+    project = client.post(
+        "/projects", json={"name": "Deadlines", "manager_id": admin_id}, headers=admin
+    ).json()
+    task = {"title": "Deadline check", "project_id": project["id"]}
+    error = {"detail": "Дедлайн должен быть минимум через 30 минут от текущего времени"}
+
+    def create(**fields):
+        return client.post("/tasks", json={**task, **fields}, headers=admin)
+
+    empty = create()
+    assert empty.status_code == 201 and empty.json()["deadline"] is None
+    explicit_null = create(deadline=None)
+    assert explicit_null.status_code == 201 and explicit_null.json()["deadline"] is None
+    for minutes in (-60, 0, 15, 29):
+        rejected = create(deadline=(now + timedelta(minutes=minutes)).isoformat())
+        assert rejected.status_code == 422
+        assert rejected.json() == error
+
+    minimum = now + timedelta(minutes=30)
+    just_early = create(deadline=(minimum - timedelta(seconds=1)).isoformat())
+    assert just_early.status_code == 422
+    deadline_with_offset = minimum.astimezone(timezone(timedelta(hours=3)))
+    exact = create(deadline=deadline_with_offset.isoformat())
+    assert exact.status_code == 201
+    assert datetime.fromisoformat(exact.json()["deadline"]) == minimum
+    tomorrow = create(deadline=(now + timedelta(days=1)).isoformat())
+    assert tomorrow.status_code == 201
+
+    empty_path = f"/tasks/{empty.json()['id']}"
+    response = client.patch(empty_path, json={"priority": "high"}, headers=admin)
+    assert response.status_code == 200 and response.json()["deadline"] is None
+
+    exact_id = exact.json()["id"]
+    exact_path = f"/tasks/{exact_id}"
+    overdue = now - timedelta(days=1)
+    with database.begin() as connection:
+        connection.execute(
+            update(Task).where(Task.id == exact_id).values(deadline=overdue)
+        )
+
+    response = client.patch(exact_path, json={"title": "Edited overdue"}, headers=admin)
+    assert response.status_code == 200
+    assert datetime.fromisoformat(response.json()["deadline"]) == overdue
+    unchanged = overdue.astimezone(timezone(timedelta(hours=-4)))
+    response = client.patch(
+        exact_path, json={"deadline": unchanged.isoformat()}, headers=admin
+    )
+    assert response.status_code == 200
+    assert datetime.fromisoformat(response.json()["deadline"]) == overdue
+
+    early = now + timedelta(minutes=15)
+    response = client.patch(
+        exact_path, json={"deadline": early.isoformat()}, headers=admin
+    )
+    assert response.status_code == 422
+    assert response.json() == error
+    saved = client.get(exact_path, headers=admin).json()
+    assert datetime.fromisoformat(saved["deadline"]) == overdue
+
+    response = client.patch(
+        exact_path, json={"deadline": minimum.isoformat()}, headers=admin
+    )
+    assert response.status_code == 200
+    assert datetime.fromisoformat(response.json()["deadline"]) == minimum
+    response = client.patch(exact_path, json={"deadline": None}, headers=admin)
+    assert response.status_code == 200
+    assert response.json()["deadline"] is None

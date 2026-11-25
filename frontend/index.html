@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#532e41">
     <title>TaskManager — управление проектами и задачами</title>
     <link rel="stylesheet" href="/static/style.css?v=20261125-figma">
-    <script src="/static/projects.js?v=20261125-figma" defer></script>
-    <script src="/static/app.js?v=main-admin-1" defer></script>
+    <script src="/static/projects.js?v=deadline-1" defer></script>
+    <script src="/static/app.js?v=deadline-1" defer></script>
   </head>
   <body class="signed-out">
     <header>
@@ -134,7 +134,7 @@
                     <div id="detail-stats"></div>
                     <details id="create-task" class="primary-action">
                       <summary>Новая задача</summary>
-                      <form id="create-task-form">
+                      <form id="create-task-form" novalidate>
                         <label>Название задачи <input name="title" required maxlength="200"></label>
                         <label>Описание <textarea name="description"></textarea></label>
                         <div class="user-picker">
@@ -346,7 +346,7 @@
                 <div class="task-field task-deadline"><span>Дедлайн</span><strong></strong></div>
               </div>
               <div class="task-edit-panel" hidden>
-                <form class="task-edit-form">
+                <form class="task-edit-form" novalidate>
                   <label>Название задачи <input name="title" required maxlength="200"></label>
                   <label>Описание <textarea name="description"></textarea></label>
                   <div class="user-picker">

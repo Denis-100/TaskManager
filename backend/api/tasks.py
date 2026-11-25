@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import or_, select
@@ -27,6 +28,13 @@ def visible_tasks(actor: User):
         managed = select(Project.id).where(Project.manager_id == actor.id)
         return query.where(or_(assigned, Task.project_id.in_(managed)))
     return query.where(assigned)
+
+
+def check_deadline(deadline: datetime | None) -> None:
+    if deadline is not None and deadline < datetime.now(UTC) + timedelta(minutes=30):
+        raise HTTPException(
+            422, "Дедлайн должен быть минимум через 30 минут от текущего времени"
+        )
 
 
 def check_assignee(session: Session, project_id: int, user_id: int | None) -> None:
@@ -59,6 +67,7 @@ def create_task(
 ) -> Task:
     project_for_edit(session, actor, body.project_id)
     check_assignee(session, body.project_id, body.assigned_to_id)
+    check_deadline(body.deadline)
     task = Task(
         project_id=body.project_id,
         title=body.title,
@@ -115,6 +124,9 @@ def update_task(
         raise HTTPException(
             403, "You can only change the status of a task assigned to you."
         )
+    if "deadline" in sent_fields and body.deadline != task.deadline:
+        check_deadline(body.deadline)
+        task.deadline = body.deadline
     if body.title is not None:
         task.title = body.title
     if "description" in sent_fields:
@@ -126,8 +138,6 @@ def update_task(
         task.status = body.status
     if body.priority is not None:
         task.priority = body.priority
-    if "deadline" in sent_fields:
-        task.deadline = body.deadline
 
     session.commit()
     return task

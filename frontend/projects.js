@@ -293,11 +293,40 @@ function localDateTime(value) {
   return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
+function setDeadlineMinimum(input) {
+  const minute = 60_000;
+  const earliest = new Date().getTime() + 30 * minute;
+  const minimum = new Date(Math.ceil(earliest / minute) * minute);
+  input.min = localDateTime(minimum);
+  return minimum;
+}
+
+function validateTaskForm(form, originalDeadline = "") {
+  const input = form.elements.deadline;
+  const minimum = setDeadlineMinimum(input);
+  const unchanged = input.value === originalDeadline;
+  input.setCustomValidity("");
+  if (!unchanged && input.value) {
+    const chosen = new Date(input.value);
+    if (Number.isNaN(chosen.getTime()) || localDateTime(chosen) !== input.value) {
+      input.setCustomValidity("Выберите корректное местное время с точностью до минут");
+    } else if (chosen < minimum) {
+      input.setCustomValidity("Дедлайн должен быть минимум через 30 минут от текущего времени");
+    }
+  }
+  // An existing deadline can be below min. Still validate the rest of the form.
+  if (unchanged) input.removeAttribute("min");
+  const valid = form.reportValidity();
+  input.min = localDateTime(minimum);
+  return valid;
+}
+
 function fillTaskForm(form, assignees, task) {
   form.reset();
   form.elements.title.value = task?.title ?? "";
   form.elements.description.value = task?.description ?? "";
   form.elements.deadline.value = localDateTime(task?.deadline);
+  form.elements.deadline.setCustomValidity("");
   form.elements.status.value = task?.status ?? "todo";
   form.elements.priority.value = task?.priority ?? "medium";
   setupUserPicker(form, form.elements.assigned_to_id, assignees, task?.assigned_to_id, "Без исполнителя");
@@ -318,6 +347,7 @@ function createTask(event) {
   event.preventDefault();
   const projectId = currentProject.id;
   const form = event.currentTarget;
+  if (!validateTaskForm(form)) return;
 
   run(async () => {
     const body = readTaskForm(form);
@@ -333,13 +363,15 @@ function createTask(event) {
 function updateTask(event, task) {
   event.preventDefault();
   const form = event.currentTarget;
+  const originalDeadline = localDateTime(task.deadline);
+  if (!validateTaskForm(form, originalDeadline)) return;
 
   run(async () => {
     const body = readTaskForm(form);
     const deadline = form.elements.deadline.value;
 
     // An unchanged field preserves the original deadline, including seconds.
-    if (deadline !== localDateTime(task.deadline)) {
+    if (deadline !== originalDeadline) {
       body.deadline = deadline ? new Date(deadline).toISOString() : null;
     }
 
