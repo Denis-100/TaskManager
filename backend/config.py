@@ -6,6 +6,7 @@ from sqlalchemy.engine import URL
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_FILE = ROOT / "config.local.json"
+DEFAULT_MIN_DEADLINE_MINUTES = 30
 
 
 def load_config() -> dict:
@@ -18,6 +19,12 @@ def load_config() -> dict:
         raise ValueError("Исправьте формат JSON в config.local.json.") from None
     if not isinstance(config, dict):
         raise TypeError("Настройки в config.local.json должны быть объектом JSON.")
+
+    minimum = config.setdefault("min_deadline_minutes", DEFAULT_MIN_DEADLINE_MINUTES)
+    if type(minimum) is not int or minimum < 0:
+        raise ValueError(
+            "Настройка min_deadline_minutes в config.local.json должна быть целым числом не меньше 0."
+        )
 
     secret = config.get("jwt_secret")
     if secret is None or secret == "":

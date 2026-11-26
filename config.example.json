@@ -5,5 +5,6 @@
   "password": "",
   "database": "taskmanager",
   "test_database": "taskmanager_test",
-  "jwt_secret": ""
+  "jwt_secret": "",
+  "min_deadline_minutes": 30
 }

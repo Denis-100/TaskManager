@@ -113,3 +113,12 @@ def test_startup_preserves_existing_database_and_admin_password(database, jwt_se
             )
             == user_id
         )
+
+
+@pytest.mark.parametrize("value", [-1, 1.5, "1", True, None])
+def test_config_rejects_invalid_minimum_deadline(value, tmp_path, monkeypatch):
+    path = tmp_path / "config.local.json"
+    path.write_text(json.dumps({"min_deadline_minutes": value}), encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_FILE", path)
+    with pytest.raises(ValueError, match="min_deadline_minutes.*целым числом"):
+        config.load_config()

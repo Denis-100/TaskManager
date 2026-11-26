@@ -1,10 +1,15 @@
+import json
 from datetime import UTC, datetime, timedelta, timezone
 
 import jwt
+import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
+from backend import config
 from backend.api import tasks as task_api
 from backend.db.models import Task, User
+from backend.main import create_app
 
 PASSWORD = "Example-password-2026"
 
@@ -657,7 +662,7 @@ def test_task_deadline_rules(client, database, admin, monkeypatch):
         "/projects", json={"name": "Deadlines", "manager_id": admin_id}, headers=admin
     ).json()
     task = {"title": "Deadline check", "project_id": project["id"]}
-    error = {"detail": "Дедлайн должен быть минимум через 30 минут от текущего времени"}
+    error = {"detail": "Дедлайн должен быть минимум через 30 мин. от текущего времени"}
 
     def create(**fields):
         return client.post("/tasks", json={**task, **fields}, headers=admin)
@@ -858,3 +863,54 @@ def test_email_is_validated_and_trimmed_at_all_entry_points(client, admin, sign_
     assert client.patch("/auth/me", json={"email": invalid}, headers=personal).status_code == 422
     assert client.patch(path, json={"email": invalid}, headers=admin).status_code == 422
     assert client.patch(path, json={"email": "   "}, headers=admin).json()["email"] is None
+
+
+@pytest.mark.parametrize("configured, minimum", [(None, 30), (30, 30), (1, 1), (0, 0)])
+def test_configured_deadline_limit(
+    configured, minimum, database, monkeypatch, tmp_path
+):
+    settings = {"jwt_secret": "temporary-test-secret-for-deadlines"}
+    if configured is not None:
+        settings["min_deadline_minutes"] = configured
+    path = tmp_path / "config.local.json"
+    path.write_text(json.dumps(settings), encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_FILE", path)
+    now = datetime(2030, 1, 1, 23, 59, 40, 100000, tzinfo=UTC)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(task_api, "datetime", FixedClock)
+    with TestClient(create_app(database.url)) as client:
+        response = client.get("/settings")
+        assert response.status_code == 200 and response.json() == {
+            "min_deadline_minutes": minimum
+        }
+        assert response.headers["Cache-Control"] == "no-store"
+        login = client.post("/auth/login", json={"login": "admin", "password": "admin"})
+        assert login.status_code == 200
+        client.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
+        admin_id = client.get("/auth/me").json()["id"]
+        project = client.post(
+            "/projects", json={"name": "Boundary", "manager_id": admin_id}
+        ).json()
+        earliest = now + timedelta(minutes=minimum)
+        early = (earliest - timedelta(microseconds=1)).isoformat()
+        allowed = earliest.astimezone(
+            timezone(timedelta(hours=5, minutes=30))
+        ).isoformat()
+        body = {"title": "Configurable deadline", "project_id": project["id"]}
+        rejected = client.post("/tasks", json={**body, "deadline": early})
+        assert rejected.status_code == 422
+        assert ("в прошлом" if minimum == 0 else f"{minimum} мин.") in rejected.json()[
+            "detail"
+        ]
+        task = client.post("/tasks", json=body)
+        assert task.status_code == 201 and task.json()["deadline"] is None
+        path = f"/tasks/{task.json()['id']}"
+        assert client.patch(path, json={"deadline": early}).status_code == 422
+        updated = client.patch(path, json={"deadline": allowed})
+        assert updated.status_code == 200
+        assert datetime.fromisoformat(updated.json()["deadline"]) == earliest

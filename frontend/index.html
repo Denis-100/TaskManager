@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#532e41">
     <title>TaskManager — управление проектами и задачами</title>
     <link rel="stylesheet" href="/static/style.css?v=defense-1">
-    <script src="/static/projects.js?v=defense-1" defer></script>
-    <script src="/static/app.js?v=defense-1" defer></script>
+    <script src="/static/projects.js?v=overdue-settings-1" defer></script>
+    <script src="/static/app.js?v=overdue-settings-1" defer></script>
   </head>
   <body class="signed-out">
     <header>
@@ -185,6 +185,11 @@
                     <label><span class="sr-only">Исполнитель</span><select id="filter-assignee">
                     <option value="">Все исполнители</option>
                     <option value="none">Без исполнителя</option>
+                    </select></label>
+                    <label><span class="sr-only">Просрочка</span><select id="filter-overdue">
+                    <option value="">Все задачи</option>
+                    <option value="overdue">Просроченные</option>
+                    <option value="not-overdue">Не просроченные</option>
                     </select></label>
                   </div>
                   <div class="task-list" id="task-list"></div>

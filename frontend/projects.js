@@ -12,6 +12,8 @@ const memberPanel = document.getElementById("project-members");
 const statusFilter = document.getElementById("filter-status");
 const priorityFilter = document.getElementById("filter-priority");
 const assigneeFilter = document.getElementById("filter-assignee");
+const overdueFilter = document.getElementById("filter-overdue");
+let minDeadlineMinutes;
 const createProjectForm = document.getElementById("create-project-form");
 const editProjectForm = document.getElementById("edit-project-form");
 const transferForm = document.getElementById("transfer-form");
@@ -330,9 +332,10 @@ function localDateTime(value) {
 
 function setDeadlineMinimum(input) {
   const minute = 60_000;
-  const earliest = new Date().getTime() + 30 * minute;
-  const minimum = new Date(Math.ceil(earliest / minute) * minute);
-  input.min = localDateTime(minimum);
+  const earliest = new Date().getTime() + minDeadlineMinutes * minute;
+  const minimum = Math.ceil(earliest / minute) * minute;
+  const date = new Date(minimum);
+  input.min = Number.isNaN(date.getTime()) || date.getFullYear() > 9999 ? "" : localDateTime(date);
   return minimum;
 }
 
@@ -346,13 +349,16 @@ function validateTaskForm(form, originalDeadline = "") {
     if (Number.isNaN(chosen.getTime()) || localDateTime(chosen) !== input.value) {
       input.setCustomValidity("Выберите корректное местное время с точностью до минут");
     } else if (chosen < minimum) {
-      input.setCustomValidity("Дедлайн должен быть минимум через 30 минут от текущего времени");
+      input.setCustomValidity(minDeadlineMinutes
+        ? `Дедлайн должен быть минимум через ${minDeadlineMinutes} мин. от текущего времени`
+        : "Дедлайн не может быть в прошлом");
     }
   }
   // An existing deadline can be below min. Still validate the rest of the form.
+  const min = input.min;
   if (unchanged) input.removeAttribute("min");
   const valid = form.reportValidity();
-  input.min = localDateTime(minimum);
+  input.min = min;
   return valid;
 }
 
@@ -461,8 +467,7 @@ function renderTasks(tasks, assignees, manage) {
 
   const list = document.getElementById("task-list");
   list.replaceChildren(...tasks.map((task) => taskCard(task, currentProject, assignees)));
-  refreshOverdueCards();
-  filterTasks();
+  refreshProjectTaskFilters();
 }
 
 function taskCard(task, project, assignees, showProjectName = false) {
@@ -532,8 +537,10 @@ function taskCard(task, project, assignees, showProjectName = false) {
 
 function refreshOverdueCards() {
   const now = Date.now();
+  let changed = false;
   for (const card of document.querySelectorAll(".task-card[data-deadline]")) {
     const overdue = card.dataset.status !== "done" && Date.parse(card.dataset.deadline) < now;
+    if (card.classList.contains("overdue") !== overdue) changed = true;
     card.classList.toggle("overdue", overdue);
     const badge = card.querySelector(".overdue-badge");
     if (overdue && !badge) {
@@ -543,6 +550,7 @@ function refreshOverdueCards() {
       badge?.remove();
     }
   }
+  return changed;
 }
 
 async function showMyTasks() {
@@ -605,7 +613,7 @@ async function toggleProjectCompletion() {
 }
 
 function resetProjectFilters() {
-  statusFilter.value = priorityFilter.value = assigneeFilter.value = "";
+  statusFilter.value = priorityFilter.value = assigneeFilter.value = overdueFilter.value = "";
 }
 
 function filterTasks() {
@@ -615,18 +623,31 @@ function filterTasks() {
     const matchesStatus = !statusFilter.value || card.dataset.status === statusFilter.value;
     const matchesPriority = !priorityFilter.value || card.dataset.priority === priorityFilter.value;
     const matchesAssignee = !assigneeFilter.value || card.dataset.assignee === assigneeFilter.value;
-    card.hidden = !(matchesStatus && matchesPriority && matchesAssignee);
+    const matchesOverdue = !overdueFilter.value ||
+      card.classList.contains("overdue") === (overdueFilter.value === "overdue");
+    card.hidden = !(matchesStatus && matchesPriority && matchesAssignee && matchesOverdue);
     if (!card.hidden) visibleCount++;
   }
   const empty = taskPanel.querySelector(".empty");
   empty.hidden = visibleCount > 0;
-  empty.textContent = cards.length ? "Нет задач, подходящих под фильтры." : "В проекте пока нет задач.";
+  if (overdueFilter.value === "overdue" && !statusFilter.value && !priorityFilter.value && !assigneeFilter.value) {
+    empty.textContent = "Просроченных задач нет.";
+  } else {
+    empty.textContent = cards.length ? "Нет задач, подходящих под фильтры." : "В проекте пока нет задач.";
+  }
+}
+
+function refreshProjectTaskFilters() {
+  refreshOverdueCards();
+  filterTasks();
 }
 
 completionButton.addEventListener("click", toggleProjectCompletion);
 projectStateFilter.addEventListener("change", () => run(() => showProjects(currentProject?.id)));
 document.getElementById("my-task-filters").addEventListener("change", filterMyTasks);
-setInterval(refreshOverdueCards, 30_000);
+setInterval(() => {
+  if (refreshOverdueCards() && overdueFilter.value) filterTasks();
+}, 1_000);
 projectSelect.addEventListener("change", () => run(() => showProjects(Number(projectSelect.value))));
 createProjectForm.addEventListener("submit", createProject);
 editProjectForm.addEventListener("submit", saveProject);
@@ -640,7 +661,7 @@ for (const button of projectMenu.querySelectorAll("[data-project-action]")) {
     openAction(button.textContent, button, Array.from(source.children).slice(1).filter((node) => !node.hidden));
   });
 }
-document.getElementById("task-filters").addEventListener("change", filterTasks);
+document.getElementById("task-filters").addEventListener("change", refreshProjectTaskFilters);
 document.getElementById("open-project").addEventListener("click", () => {
   showProjectMode(true);
   document.getElementById("back-to-projects").focus();

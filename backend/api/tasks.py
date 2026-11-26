@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -31,11 +31,17 @@ def visible_tasks(actor: User):
     return query.where(assigned)
 
 
-def check_deadline(deadline: datetime | None) -> None:
-    if deadline is not None and deadline < datetime.now(UTC) + timedelta(minutes=30):
-        raise HTTPException(
-            422, "Дедлайн должен быть минимум через 30 минут от текущего времени"
+def check_deadline(deadline: datetime | None, minimum: int) -> None:
+    if deadline is None:
+        return
+    minutes_left = (deadline - datetime.now(UTC)) // timedelta(minutes=1)
+    if minutes_left < minimum:
+        detail = (
+            f"Дедлайн должен быть минимум через {minimum} мин. от текущего времени"
+            if minimum
+            else "Дедлайн не может быть в прошлом"
         )
+        raise HTTPException(422, detail)
 
 
 def check_assignee(session: Session, project_id: int, user_id: int | None) -> None:
@@ -63,13 +69,14 @@ def task_for_update(session: Session, actor: User, task_id: int) -> tuple[Task, 
 
 @router.post("", response_model=TaskRead, status_code=201)
 def create_task(
+    request: Request,
     body: TaskCreate,
     session: Session = Depends(get_session),
     actor: User = Depends(get_current_user),
 ) -> Task:
     require_active_project(project_for_edit(session, actor, body.project_id))
     check_assignee(session, body.project_id, body.assigned_to_id)
-    check_deadline(body.deadline)
+    check_deadline(body.deadline, request.app.state.min_deadline_minutes)
     task = Task(
         project_id=body.project_id,
         title=body.title,
@@ -118,6 +125,7 @@ def find_visible_task(session: Session, actor: User, task_id: int) -> Task:
 
 @router.patch("/{task_id}", response_model=TaskRead)
 def update_task(
+    request: Request,
     body: TaskUpdate,
     task_id: int = Path(gt=0, le=MAX_ID),
     session: Session = Depends(get_session),
@@ -130,7 +138,7 @@ def update_task(
             403, "You can only change the status of a task assigned to you."
         )
     if "deadline" in sent_fields and body.deadline != task.deadline:
-        check_deadline(body.deadline)
+        check_deadline(body.deadline, request.app.state.min_deadline_minutes)
         task.deadline = body.deadline
     if body.title is not None:
         task.title = body.title

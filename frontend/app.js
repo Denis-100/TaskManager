@@ -346,6 +346,8 @@ async function refreshIdentity() {
 }
 
 async function startSession() {
+  const settings = await api("/settings", { authenticated: false });
+  minDeadlineMinutes = settings.min_deadline_minutes;
   await refreshIdentity();
   document.body.classList.remove("signed-out");
   main.prepend(document.querySelector(".notice"));
