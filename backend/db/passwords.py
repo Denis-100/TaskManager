@@ -1,6 +1,8 @@
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError
 
+DEFAULT_ADMIN_PASSWORD = "admin"
+
 _hasher = PasswordHasher(type=Type.ID)
 
 

@@ -340,13 +340,8 @@ dialog::backdrop { background: #29242a66; }
   #identity { margin-inline-end: 0; }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 860px) {
   header { min-height: 66px; padding-block: 12px; justify-content: space-between; }
-  .signed-out header { position: relative; padding: 12px var(--gutter); background: var(--nav); }
-  .signed-out main { display: block; min-height: 0; }
-  .signed-out .auth-hero { display: none; }
-  #auth, #auth:has(#registration:not([hidden])) { margin: 33px auto 35px; min-height: 0; }
-  #auth h2 { font-size: 29px; }
   #mobile-menu { display: grid; margin-left: auto; }
   body:not(.signed-out) .brand > span:last-child { display: none; }
   #session { position: absolute; inset: 0 65px auto auto; height: 66px; pointer-events: none; }
@@ -362,8 +357,17 @@ dialog::backdrop { background: #29242a66; }
   #session.menu-open #identity { display: none; }
   #session.menu-open button { display: block; text-align: left; color: var(--accent); }
   #session.menu-open button:hover, #session.menu-open button[aria-current="page"] { background: var(--soft); }
+  #session:not(.menu-open) #logout { display: none; }
   #session.menu-open #logout { display: block; }
   #session.menu-open #logout::before { display: none; }
+}
+
+@media (max-width: 760px) {
+  .signed-out header { position: relative; padding: 12px var(--gutter); background: var(--nav); }
+  .signed-out main { display: block; min-height: 0; }
+  .signed-out .auth-hero { display: none; }
+  #auth, #auth:has(#registration:not([hidden])) { margin: 33px auto 35px; min-height: 0; }
+  #auth h2 { font-size: 29px; }
   main { padding-top: 24px; }
   .page-intro { margin-bottom: 14px; }
   .project-board, .project-detail .project-content { grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -434,9 +438,22 @@ dialog::backdrop { background: #29242a66; }
 }
 
 @media (max-width: 760px) {
-  #session:not(.menu-open) #logout { display: none; }
   #projects-view:not(.project-detail) .project-board:has(#project-sidebar:not([hidden])) .project-workspace { margin-top: 0; }
   #detail-stats { display: none; }
   #project-controls .primary-action > summary, #create-task > summary,
   #users-view .page-intro summary { min-width: 0; }
 }
+
+.project-detail #project-filters { display: none; }
+#project-state { display: inline-block; margin-top: 6px; }
+.project-hero .description { overflow-wrap: anywhere; }
+.task-project-name { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.task-card.overdue { --status-color: var(--danger); }
+.task-status .overdue-badge { margin: 3px 4px; background: var(--danger-soft); color: var(--danger); }
+.badge.overdue-badge::before { content: url("assets/dot-red.svg"); }
+#password-notice {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 16px; margin-bottom: 18px; padding: 10px 15px;
+  border: 1px solid var(--field); border-radius: 10px; background: var(--soft); color: var(--ink);
+}
+#dialog-content > .reset-password-trigger { margin-top: 12px; }

@@ -4,7 +4,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from backend.db.models import Base, User
-from backend.db.passwords import hash_password
+from backend.db.passwords import DEFAULT_ADMIN_PASSWORD, hash_password
 
 
 def initialize_database(engine: Engine) -> None:
@@ -26,7 +26,7 @@ def initialize_database(engine: Engine) -> None:
                 login="admin",
                 first_name="System",
                 last_name="Administrator",
-                password_hash=hash_password("admin"),
+                password_hash=hash_password(DEFAULT_ADMIN_PASSWORD),
                 role="admin",
                 is_main_admin=True,
             )

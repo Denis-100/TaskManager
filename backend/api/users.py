@@ -17,13 +17,14 @@ from backend.api.schemas import (
     MAX_ID,
     AdminUserCreate,
     ClearDatabase,
+    PasswordReset,
     PublicUser,
     Role,
     UserRead,
     UserUpdate,
 )
 from backend.db.models import Project, User
-from backend.db.passwords import verify_password
+from backend.db.passwords import hash_password, verify_password
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -150,6 +151,29 @@ def update_user(
 
     session.commit()
     return user
+
+
+@router.post("/{user_id}/reset-password", status_code=204)
+def reset_password(
+    body: PasswordReset,
+    user_id: int = Path(gt=0, le=MAX_ID),
+    session: Session = Depends(get_session),
+    admin: User = Depends(require_admin),
+) -> None:
+    admin = lock_admin_actor(session, admin)
+    user = session.get(User, user_id, with_for_update=True, populate_existing=True)
+    if user is None:
+        raise HTTPException(404, "User not found.")
+    if user.is_main_admin:
+        raise HTTPException(403, "Главный администратор меняет пароль через свой профиль.")
+    if user.role == "admin" and user.id != admin.id and not admin.is_main_admin:
+        raise HTTPException(403, "Only the main administrator can manage other administrators.")
+    password = body.new_password.get_secret_value()
+    if verify_password(password, user.password_hash):
+        raise HTTPException(422, "Временный пароль должен отличаться от текущего.")
+    user.password_hash = hash_password(password)
+    user.must_change_password = True
+    session.commit()
 
 
 @router.delete("/{user_id}", status_code=204)

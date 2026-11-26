@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from hmac import compare_digest, digest
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -12,13 +13,14 @@ from backend.api.schemas import (
     AccessToken,
     Credentials,
     PasswordChange,
+    ProfileRead,
     ProfileUpdate,
     Role,
     UserCreate,
     UserRead,
 )
-from backend.db.models import Project, User
-from backend.db.passwords import hash_password, verify_password
+from backend.db.models import Project, ProjectMember, User
+from backend.db.passwords import DEFAULT_ADMIN_PASSWORD, hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 bearer = HTTPBearer(bearerFormat="JWT", auto_error=False)
@@ -27,6 +29,12 @@ ALGORITHM = "HS256"
 
 def unauthorized(detail: str = "Invalid or missing access token.") -> HTTPException:
     return HTTPException(401, detail, headers={"WWW-Authenticate": "Bearer"})
+
+
+def password_stamp(secret: str, user: User) -> str:
+    # A password change invalidates tokens without putting the password hash in the JWT.
+    value = f"password:{user.password_hash}".encode()
+    return digest(secret.encode(), value, "sha256").hex()
 
 
 def get_current_user(
@@ -41,7 +49,7 @@ def get_current_user(
             credentials.credentials,
             request.app.state.jwt_secret,
             algorithms=[ALGORITHM],
-            options={"require": ["sub", "exp"]},
+            options={"require": ["sub", "exp", "pwd"]},
         )
         user_id = int(claims["sub"])
     except (jwt.InvalidTokenError, ValueError):
@@ -50,7 +58,10 @@ def get_current_user(
     if not 0 < user_id <= MAX_ID:
         raise unauthorized()
     user = session.get(User, user_id)
-    if user is None:
+    stamp = claims["pwd"]
+    if user is None or not isinstance(stamp, str) or not stamp.isascii():
+        raise unauthorized()
+    if not compare_digest(stamp, password_stamp(request.app.state.jwt_secret, user)):
         raise unauthorized()
     return user
 
@@ -98,6 +109,7 @@ def login(
     token = jwt.encode(
         {
             "sub": str(user.id),
+            "pwd": password_stamp(request.app.state.jwt_secret, user),
             "exp": datetime.now(UTC) + timedelta(minutes=30),
         },
         request.app.state.jwt_secret,
@@ -107,9 +119,14 @@ def login(
     return AccessToken(access_token=token)
 
 
-@router.get("/me", response_model=UserRead)
-def read_me(user: User = Depends(get_current_user)) -> User:
-    return user
+@router.get("/me", response_model=ProfileRead)
+def read_me(user: User = Depends(get_current_user)) -> ProfileRead:
+    notice = None
+    if user.must_change_password:
+        notice = "temporary"
+    elif user.is_main_admin and verify_password(DEFAULT_ADMIN_PASSWORD, user.password_hash):
+        notice = "default"
+    return ProfileRead(**UserRead.model_validate(user).model_dump(), password_notice=notice)
 
 
 @router.patch("/me", response_model=UserRead)
@@ -157,6 +174,15 @@ def delete_account(session: Session, actor: User, user_id: int) -> None:
     if user_id != actor.id and current_actor.role != "admin":
         raise HTTPException(403, "Administrator access required.")
 
+    memberships = select(ProjectMember.project_id).where(ProjectMember.user_id == user_id)
+    # Account deletion also removes memberships and clears task assignments.
+    project_states = (
+        select(Project.is_completed)
+        .where(Project.id.in_(memberships))
+        .order_by(Project.id)
+        .with_for_update()
+    )
+    session.scalars(project_states).all()
     user = session.get(User, user_id, with_for_update=True, populate_existing=True)
     if user is None:
         raise HTTPException(404, "User not found.")
@@ -169,6 +195,13 @@ def delete_account(session: Session, actor: User, user_id: int) -> None:
     if user_manages_projects(session, user_id):
         raise HTTPException(
             409, "Reassign the user's projects before deleting the user."
+        )
+
+    # Recheck after locking the account in case a membership was added meanwhile.
+    if any(session.scalars(project_states).all()):
+        raise HTTPException(
+            409,
+            "Сначала повторно откройте завершённые проекты, в которых состоит пользователь.",
         )
 
     session.delete(user)
@@ -199,4 +232,5 @@ def change_password(
     if old_password == new_password:
         raise HTTPException(422, "Choose a different password.")
     user.password_hash = hash_password(new_password)
+    user.must_change_password = False
     session.commit()

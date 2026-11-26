@@ -58,7 +58,13 @@ function showAuth(registering) {
 function closeAction() {
   if (!actionDialog.open) return;
   dialogContent.querySelector(".dialog-actions")?.remove();
-  for (const [marker, field] of dialogFields) marker.replaceWith(field);
+  for (const [marker, field] of dialogFields) {
+    if (field.matches(".reset-password-form")) {
+      field.reset();
+      field.hidden = true;
+    }
+    marker.replaceWith(field);
+  }
   dialogFields = [];
   cleanupForm.hidden = true;
   dialogContent.replaceChildren();
@@ -141,6 +147,10 @@ function showLogin() {
   sessionStorage.removeItem(tokenKey);
   user = null;
   resetProjectFilters();
+  currentProject = null;
+  projectStateFilter.value = myProjectFilter.value = myStatusFilter.value = "";
+  document.getElementById("my-task-list").replaceChildren();
+  document.getElementById("password-notice").hidden = true;
   closeAction();
   document.getElementById("user-rows").replaceChildren();
   passwordForm.reset();
@@ -230,6 +240,18 @@ function formValues(form) {
   return Object.fromEntries(new FormData(form));
 }
 
+function readEmail(form) {
+  const input = form.elements.email;
+  const email = input.value.trim();
+  const atom = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+";
+  const label = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
+  const pattern = new RegExp(`^${atom}(?:[.]${atom})*@(?:${label}[.])+${label}$`);
+  if (email && (email.length > 254 || email.split("@", 1)[0].length > 64 || !pattern.test(email))) {
+    throw new Error("Введите корректный адрес электронной почты.");
+  }
+  return email || null;
+}
+
 function userName(person) {
   return `${person.first_name} ${person.last_name} (@${person.login})`;
 }
@@ -313,6 +335,14 @@ async function refreshIdentity() {
   user = await api("/auth/me");
   showIdentity();
   document.querySelector('[data-view="users"]').hidden = user.role !== "admin";
+  const banner = document.getElementById("password-notice");
+  const content = document.getElementById("password-notice-text");
+  const notices = {
+    default: "Вы вошли со стандартным паролем администратора. Смените его в профиле.",
+    temporary: "Вы вошли с временным паролем. Смените его в профиле.",
+  };
+  content.textContent = notices[user.password_notice] ?? "";
+  banner.hidden = !content.textContent;
 }
 
 async function startSession() {
@@ -343,7 +373,7 @@ function register(event) {
   event.preventDefault();
   run(async () => {
     const body = formValues(registrationForm);
-    body.email = body.email.trim() || null;
+    body.email = readEmail(registrationForm);
     await api("/auth/register", { method: "POST", body, authenticated: false });
     registrationForm.reset();
     showAuth(false);
@@ -368,7 +398,7 @@ function updateProfile(event) {
   event.preventDefault();
   run(async () => {
     const body = formValues(profileForm);
-    body.email = body.email.trim() || null;
+    body.email = readEmail(profileForm);
     user = await api("/auth/me", { method: "PATCH", body });
     showIdentity();
     showProfile();
@@ -384,8 +414,13 @@ function changePassword(event) {
   }, "Пароль изменён. Войдите с новым паролем.");
 }
 
+function accountDeletionWarning(person) {
+  return `${userName(person)}. Аккаунт будет удалён безвозвратно. Записи об участии будут удалены, а назначенные задачи сохранятся без исполнителя.
+Перед удалением передайте проекты, которыми руководит пользователь, и откройте его завершённые проекты, если он в них состоит.`;
+}
+
 async function deleteAccount() {
-  if (!await askConfirmation("Удалить аккаунт?", "Ваш аккаунт будет удалён безвозвратно.", "Удалить аккаунт")) return;
+  if (!await askConfirmation("Удалить аккаунт?", accountDeletionWarning(user), "Удалить аккаунт")) return;
   run(async () => {
     await api("/auth/me", { method: "DELETE" });
     showLogin();
@@ -417,6 +452,14 @@ async function showUsers() {
       form.elements.role.value = person.role;
       form.addEventListener("submit", (event) => saveUser(event, person));
       actions.querySelector("button.danger").addEventListener("click", () => deleteUser(person));
+      const reset = actions.querySelector(".reset-password-form");
+      const resetButton = actions.querySelector(".reset-password-trigger");
+      resetButton.addEventListener("click", () => {
+        reset.reset();
+        reset.hidden = false;
+        openAction(`Сброс пароля для @${person.login}`, resetButton, [reset]);
+      });
+      reset.addEventListener("submit", (event) => resetUserPassword(event, person));
       bindFormDialog(actions);
     }
 
@@ -434,7 +477,7 @@ async function createUser(event) {
   )) return;
 
   run(async () => {
-    body.email = body.email.trim() || null;
+    body.email = readEmail(createUserForm);
     await api("/users", { method: "POST", body });
     createUserForm.reset();
     await showUsers();
@@ -443,7 +486,8 @@ async function createUser(event) {
 
 async function saveUser(event, person) {
   event.preventDefault();
-  const body = formValues(event.currentTarget);
+  const form = event.currentTarget;
+  const body = formValues(form);
   if (person.role !== body.role && (person.role === "admin" || body.role === "admin")) {
     const promoting = body.role === "admin";
     if (!await askConfirmation(
@@ -455,14 +499,29 @@ async function saveUser(event, person) {
   }
 
   run(async () => {
-    body.email = body.email.trim() || null;
+    body.email = readEmail(form);
     await api(`/users/${person.id}`, { method: "PATCH", body });
     await showUsers();
   }, "Пользователь сохранён.");
 }
 
+async function resetUserPassword(event, person) {
+  event.preventDefault();
+  const body = formValues(event.currentTarget);
+  if (!await askConfirmation(
+    "Сбросить пароль?",
+    `@${person.login} сможет войти с временным паролем. Текущий пароль и все выданные токены перестанут действовать.`,
+    "Сбросить пароль",
+  )) return;
+
+  run(async () => {
+    await api(`/users/${person.id}/reset-password`, { method: "POST", body: { ...body, confirmed: true } });
+    if (person.id === user.id) showLogin();
+  }, "Пароль сброшен.");
+}
+
 async function deleteUser(person) {
-  if (!await askConfirmation("Удалить пользователя?", userName(person), "Удалить пользователя")) return;
+  if (!await askConfirmation("Удалить пользователя?", accountDeletionWarning(person), "Удалить пользователя")) return;
   run(async () => {
     await api(`/users/${person.id}`, { method: "DELETE" });
     if (person.id === user.id) showLogin();
@@ -518,6 +577,15 @@ document.querySelector('[data-view="projects"]').addEventListener("click", () =>
   await showProjects(currentProject?.id);
   showProjectMode(false);
 }));
+document.querySelector('[data-view="my-tasks"]').addEventListener("click", () => run(async () => {
+  await refreshIdentity();
+  await showMyTasks();
+}));
+document.getElementById("open-password-change").addEventListener("click", (event) => {
+  showProfile();
+  openAction("Сменить пароль", event.currentTarget, [passwordForm]);
+  passwordForm.elements.old_password.focus();
+});
 document.querySelector('[data-view="users"]').addEventListener("click", () => run(async () => {
   await refreshIdentity();
   if (user.role === "admin") await showUsers();

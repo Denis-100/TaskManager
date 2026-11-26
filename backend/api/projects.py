@@ -10,6 +10,7 @@ from backend.api.schemas import (
     MAX_ID,
     MemberCreate,
     MemberRead,
+    ProjectCompletion,
     ProjectCreate,
     ProjectRead,
     ProjectUpdate,
@@ -54,6 +55,11 @@ def project_for_edit(session: Session, actor: User, project_id: int) -> Project:
     if not can_manage_project(actor, project):
         raise HTTPException(403, "Project management access required.")
     return project
+
+
+def require_active_project(project: Project) -> None:
+    if project.is_completed:
+        raise HTTPException(409, "Проект завершён. Сначала откройте его повторно.")
 
 
 def get_project_manager(session: Session, manager_id: int) -> User:
@@ -124,6 +130,7 @@ def update_project(
 ) -> Project:
     project = project_for_edit(session, actor, project_id)
     if body.manager_id is not None and body.manager_id != project.manager_id:
+        require_active_project(project)
         manager = get_project_manager(session, body.manager_id)
         if manager.role != "manager":
             raise HTTPException(422, "The new project manager must have the manager role.")
@@ -138,6 +145,23 @@ def update_project(
     return project
 
 
+@router.patch("/{project_id}/completion", response_model=ProjectRead)
+def set_project_completion(
+    body: ProjectCompletion,
+    project_id: int = Path(gt=0, le=MAX_ID),
+    session: Session = Depends(get_session),
+    actor: User = Depends(get_current_user),
+) -> Project:
+    project = project_for_edit(session, actor, project_id)
+    if body.is_completed and session.scalar(
+        select(Task.id).where(Task.project_id == project_id, Task.status != "done").limit(1)
+    ) is not None:
+        raise HTTPException(409, "В проекте есть незавершённые задачи. Сначала завершите их.")
+    project.is_completed = body.is_completed
+    session.commit()
+    return project
+
+
 @router.delete("/{project_id}", status_code=204)
 def delete_project(
     project_id: int = Path(gt=0, le=MAX_ID),
@@ -145,6 +169,7 @@ def delete_project(
     actor: User = Depends(get_current_user),
 ) -> None:
     project = project_for_edit(session, actor, project_id)
+    require_active_project(project)
     session.delete(project)
     session.commit()
 
@@ -172,7 +197,7 @@ def add_member(
     session: Session = Depends(get_session),
     actor: User = Depends(get_current_user),
 ) -> ProjectMember:
-    project_for_edit(session, actor, project_id)
+    require_active_project(project_for_edit(session, actor, project_id))
     user = session.get(User, body.user_id)
     if user is None:
         raise HTTPException(404, "User not found.")
@@ -190,6 +215,7 @@ def remove_member(
     actor: User = Depends(get_current_user),
 ) -> None:
     project = project_for_edit(session, actor, project_id)
+    require_active_project(project)
     if user_id == project.manager_id:
         raise HTTPException(409, "The project manager must remain a member.")
     member = session.get(ProjectMember, (project_id, user_id))

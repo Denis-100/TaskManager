@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#532e41">
     <title>TaskManager — управление проектами и задачами</title>
-    <link rel="stylesheet" href="/static/style.css?v=20261125-figma">
-    <script src="/static/projects.js?v=deadline-1" defer></script>
-    <script src="/static/app.js?v=deadline-1" defer></script>
+    <link rel="stylesheet" href="/static/style.css?v=defense-1">
+    <script src="/static/projects.js?v=defense-1" defer></script>
+    <script src="/static/app.js?v=defense-1" defer></script>
   </head>
   <body class="signed-out">
     <header>
@@ -16,6 +16,7 @@
       <div id="session" hidden>
         <nav aria-label="Разделы">
           <button type="button" data-view="projects">Проекты</button>
+          <button type="button" data-view="my-tasks">Мои задачи</button>
           <button type="button" data-view="users" hidden>Пользователи</button>
         </nav>
         <div class="session-bar">
@@ -45,13 +46,17 @@
           <label>Имя <input name="first_name" required maxlength="100"></label>
           <label>Фамилия <input name="last_name" required maxlength="100"></label>
           <label>Логин <input name="login" required maxlength="50"></label>
-          <label>Электронная почта · необязательно <input name="email" maxlength="254" inputmode="email"></label>
+          <label>Электронная почта · необязательно <input name="email" maxlength="254" inputmode="email" autocomplete="email"></label>
           <label>Пароль <input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"><small>Минимум 12 символов.</small></label>
           <button type="submit">Зарегистрироваться</button>
         </form>
         <button id="open-login" class="text-button" type="button" hidden>Уже есть аккаунт? Войти</button>
       </section>
       <section id="view" aria-label="Рабочая область" hidden>
+        <div id="password-notice" hidden>
+          <p id="password-notice-text" role="status"></p>
+          <button type="button" id="open-password-change">Сменить пароль</button>
+        </div>
         <div id="projects-view" hidden>
           <div class="page-intro" id="project-controls">
             <h2>Ваши проекты</h2>
@@ -68,6 +73,13 @@
               </form>
             </details>
           </div>
+          <div class="filters" id="project-filters">
+            <label><span class="sr-only">Состояние проекта</span><select id="filter-project-state">
+              <option value="">Все проекты</option>
+              <option value="active">Активные проекты</option>
+              <option value="completed">Завершённые проекты</option>
+            </select></label>
+          </div>
           <button type="button" id="back-to-projects" class="text-button" hidden>Все проекты</button>
           <div class="project-board">
             <aside id="project-sidebar">
@@ -77,19 +89,20 @@
             </aside>
             <div class="project-workspace">
               <div id="no-projects" class="empty-projects" hidden>
-                <h3>Доступных проектов пока нет.</h3>
+                <h3></h3>
               </div>
               <section id="project-info" class="project-hero">
                 <span class="project-caption">Выбранный проект</span>
                 <h3 id="project-name"></h3>
+                <span id="project-state"></span>
                 <p id="project-description" class="description"></p>
                 <div class="project-hero-footer">
                   <div id="project-manager" class="person"></div>
                   <div id="project-stats" class="project-stats" aria-label="Сводка по задачам" hidden>
-                    <span>Всего задач · <b data-count="total">0</b></span>
-                    <span>В работе · <b data-count="in_progress">0</b></span>
-                    <span>Готово · <b data-count="done">0</b></span>
-                    <span>Ожидают · <b data-count="todo">0</b></span>
+                    <span id="task-count-label">Всего задач проекта · <b data-count="total">0</b></span>
+                    <span>Задач в работе · <b data-count="in_progress">0</b></span>
+                    <span>Завершено задач · <b data-count="done">0</b></span>
+                    <span>Задач к выполнению · <b data-count="todo">0</b></span>
                   </div>
                   <button type="button" id="open-project">Открыть проект</button>
                 </div>
@@ -118,6 +131,7 @@
                     <div class="menu-items">
                       <button type="button" class="mobile-project-action" data-project-action="edit-project">Редактировать проект</button>
                       <button type="button" class="mobile-project-action" data-project-action="transfer-project">Передать проект</button>
+                      <button id="toggle-project-completion" type="button"></button>
                       <button id="delete-project" class="danger" type="button">Удалить проект</button>
                     </div>
                   </details>
@@ -211,6 +225,20 @@
               </div>
             </div>
           </div>
+          <div id="my-tasks-view" hidden>
+            <div class="page-intro"><h2>Мои задачи</h2></div>
+            <div class="filters" id="my-task-filters">
+              <label><span class="sr-only">Проект</span><select id="my-task-project"></select></label>
+              <label><span class="sr-only">Статус</span><select id="my-task-status">
+                <option value="">Все статусы</option>
+                <option value="todo">К выполнению</option>
+                <option value="in_progress">В работе</option>
+                <option value="done">Готово</option>
+              </select></label>
+            </div>
+            <div class="task-list" id="my-task-list"></div>
+            <p class="empty" hidden></p>
+          </div>
           <div id="users-view" hidden>
             <div class="page-intro"><div><h2>Пользователи</h2><p id="user-count"></p></div>
               <details class="primary-action">
@@ -219,7 +247,7 @@
                   <label>Имя <input name="first_name" required maxlength="100"></label>
                   <label>Фамилия <input name="last_name" required maxlength="100"></label>
                   <label>Логин <input name="login" required maxlength="50"></label>
-                  <label>Электронная почта · необязательно <input name="email" maxlength="254" inputmode="email"></label>
+                  <label>Электронная почта · необязательно <input name="email" maxlength="254" inputmode="email" autocomplete="email"></label>
                   <label>Пароль <input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"><small>Минимум 12 символов.</small></label>
                   <label>Роль <select name="role">
                     <option value="user">Участник</option>
@@ -264,7 +292,7 @@
                   <form id="profile">
                     <label>Имя <input name="first_name" required maxlength="100"></label>
                     <label>Фамилия <input name="last_name" required maxlength="100"></label>
-                    <label>Электронная почта · необязательно <input name="email" maxlength="254" inputmode="email"></label>
+                    <label>Электронная почта · необязательно <input name="email" maxlength="254" inputmode="email" autocomplete="email"></label>
                     <button type="submit">Сохранить профиль</button>
                   </form>
                 </section>
@@ -321,13 +349,18 @@
               <label>Имя <input name="first_name" required maxlength="100"></label>
               <label>Фамилия <input name="last_name" required maxlength="100"></label>
               <label>Логин <input name="login" required maxlength="50"></label>
-              <label>Электронная почта · необязательно <input name="email" maxlength="254" inputmode="email"></label>
+              <label>Электронная почта · необязательно <input name="email" maxlength="254" inputmode="email" autocomplete="email"></label>
               <label>Роль <select name="role">
               <option value="user">Участник</option>
               <option value="manager">Руководитель</option>
               <option value="admin" disabled hidden>Администратор</option>
               </select></label>
               <button type="submit">Сохранить</button>
+            </form>
+            <button type="button" class="reset-password-trigger">Сбросить пароль</button>
+            <form class="reset-password-form" hidden>
+              <label>Временный пароль (от 12 символов) <input name="new_password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label>
+              <button type="submit">Продолжить</button>
             </form>
             <button type="button" class="danger">Удалить пользователя</button>
           </details>
@@ -338,6 +371,7 @@
               <div class="task-card-main">
                 <div class="task-title-block">
                   <button type="button" class="task-title-toggle" aria-expanded="false"></button>
+                  <p class="task-project-name" hidden></p>
                   <p class="description task-description" tabindex="0" aria-label="Описание задачи" hidden></p>
                 </div>
                 <div class="task-field task-assignee"><span>Исполнитель</span><strong></strong></div>

@@ -12,6 +12,7 @@ from backend.api.projects import (
     project_for_access,
     project_for_edit,
     project_for_update,
+    require_active_project,
 )
 from backend.api.schemas import MAX_ID, TaskCreate, TaskRead, TaskUpdate
 from backend.db.models import Project, ProjectMember, Task, User
@@ -56,6 +57,7 @@ def task_for_update(session: Session, actor: User, task_id: int) -> tuple[Task, 
     can_manage = can_manage_project(actor, project)
     if not can_manage and task.assigned_to_id != actor.id:
         raise HTTPException(404, "Task not found.")
+    require_active_project(project)
     return task, can_manage
 
 
@@ -65,7 +67,7 @@ def create_task(
     session: Session = Depends(get_session),
     actor: User = Depends(get_current_user),
 ) -> Task:
-    project_for_edit(session, actor, body.project_id)
+    require_active_project(project_for_edit(session, actor, body.project_id))
     check_assignee(session, body.project_id, body.assigned_to_id)
     check_deadline(body.deadline)
     task = Task(
@@ -87,8 +89,11 @@ def list_tasks(
     session: Session = Depends(get_session),
     actor: User = Depends(get_current_user),
     project_id: int | None = Query(default=None, gt=0, le=MAX_ID),
+    assigned_to_me: bool = False,
 ) -> Sequence[Task]:
     query = visible_tasks(actor)
+    if assigned_to_me:
+        query = query.where(Task.assigned_to_id == actor.id)
     if project_id is not None:
         project_for_access(session, actor, project_id)
         query = query.where(Task.project_id == project_id)

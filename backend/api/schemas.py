@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import Literal
 
@@ -7,6 +8,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    ValidationInfo,
     field_validator,
 )
 
@@ -14,6 +16,9 @@ MAX_ID = (1 << 63) - 1
 Role = Literal["admin", "manager", "user"]
 TaskStatus = Literal["todo", "in_progress", "done"]
 Priority = Literal["low", "medium", "high"]
+EMAIL_ATOM = r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+"
+EMAIL_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+EMAIL_PATTERN = re.compile(rf"{EMAIL_ATOM}(?:\.{EMAIL_ATOM})*@(?:{EMAIL_LABEL}\.)+{EMAIL_LABEL}")
 
 
 def check_text(value: str) -> None:
@@ -35,9 +40,11 @@ class RequestBody(BaseModel):
         check_fields=False,
     )
     @classmethod
-    def trim_text(cls, value):
+    def trim_text(cls, value, info: ValidationInfo):
         if isinstance(value, str):
-            return value.strip()
+            value = value.strip()
+            if info.field_name == "email" and not value:
+                return None
         return value
 
     @field_validator(
@@ -54,6 +61,15 @@ class RequestBody(BaseModel):
     def check_database_text(cls, value: str | None) -> str | None:
         if value is not None:
             check_text(value)
+        return value
+
+    @field_validator("email", check_fields=False)
+    @classmethod
+    def validate_email(cls, value: str | None) -> str | None:
+        if value is not None and (
+            len(value.split("@", 1)[0]) > 64 or not EMAIL_PATTERN.fullmatch(value)
+        ):
+            raise ValueError("Введите корректный адрес электронной почты.")
         return value
 
     @field_validator("password", "old_password", "new_password", check_fields=False)
@@ -98,6 +114,20 @@ class PasswordChange(RequestBody):
     validate_new_password = field_validator("new_password")(check_new_password)
 
 
+class PasswordReset(RequestBody):
+    new_password: SecretStr = Field(min_length=12, max_length=1024)
+    confirmed: bool = Field(strict=True)
+
+    validate_new_password = field_validator("new_password")(check_new_password)
+
+    @field_validator("confirmed")
+    @classmethod
+    def check_confirmation(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("Подтвердите сброс пароля.")
+        return value
+
+
 class ClearDatabase(RequestBody):
     password: SecretStr = Field(min_length=1, max_length=1024)
 
@@ -132,6 +162,10 @@ class UserRead(PublicUser):
     is_main_admin: bool
 
 
+class ProfileRead(UserRead):
+    password_notice: Literal["default", "temporary"] | None
+
+
 class ProjectCreate(RequestBody):
     name: str = Field(min_length=1, max_length=200)
     manager_id: int = Field(gt=0, le=MAX_ID, strict=True)
@@ -144,10 +178,15 @@ class ProjectUpdate(RequestBody):
     description: str | None = None
 
 
+class ProjectCompletion(RequestBody):
+    is_completed: bool = Field(strict=True)
+
+
 class ProjectRead(ReadModel):
     id: int
     name: str
     manager_id: int
+    is_completed: bool
     description: str | None
     created_at: datetime
 

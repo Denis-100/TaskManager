@@ -37,6 +37,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), server_default="user")
 
+    must_change_password: Mapped[bool] = mapped_column(Boolean, server_default=false())
+
     is_main_admin: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false()
     )
@@ -60,6 +62,7 @@ class Project(Base):
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)
+    is_completed: Mapped[bool] = mapped_column(Boolean, server_default=false())
     manager_id: Mapped[int] = mapped_column(
         BigInteger,
         ForeignKey("users.id", name="fk_projects_manager", ondelete="RESTRICT"),
