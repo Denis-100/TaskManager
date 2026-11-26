@@ -522,10 +522,16 @@ function taskCard(task, project, assignees, showProjectName = false) {
   card.querySelector(".task-assignee strong").textContent = assigneeName;
   card.querySelector(".task-status").append(createBadge(statuses[task.status], task.status));
   card.querySelector(".task-priority").append(createBadge(priorities[task.priority], task.priority));
-  card.querySelector(".task-deadline strong").textContent =
-    task.deadline ? new Intl.DateTimeFormat("ru-RU", {
-      day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
-    }).format(new Date(task.deadline)) : "—";
+  const deadline = card.querySelector(".task-due-date");
+  if (task.deadline) {
+    const time = deadline.querySelector("time");
+    time.dateTime = task.deadline;
+    time.textContent = new Intl.DateTimeFormat("ru-RU", {
+      dateStyle: "short", timeStyle: "short",
+    }).format(new Date(task.deadline));
+  } else {
+    deadline.textContent = "Без срока";
+  }
 
   card.dataset.status = task.status;
   card.dataset.priority = task.priority;
@@ -542,13 +548,6 @@ function refreshOverdueCards() {
     const overdue = card.dataset.status !== "done" && Date.parse(card.dataset.deadline) < now;
     if (card.classList.contains("overdue") !== overdue) changed = true;
     card.classList.toggle("overdue", overdue);
-    const badge = card.querySelector(".overdue-badge");
-    if (overdue && !badge) {
-      const label = createBadge("Просрочена", "overdue-badge");
-      card.querySelector(".task-status").append(label);
-    } else if (!overdue) {
-      badge?.remove();
-    }
   }
   return changed;
 }

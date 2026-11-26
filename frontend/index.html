@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#532e41">
     <title>TaskManager — управление проектами и задачами</title>
-    <link rel="stylesheet" href="/static/style.css?v=defense-1">
-    <script src="/static/projects.js?v=overdue-settings-1" defer></script>
+    <link rel="stylesheet" href="/static/style.css?v=task-cards-1">
+    <script src="/static/projects.js?v=task-cards-1" defer></script>
     <script src="/static/app.js?v=overdue-settings-1" defer></script>
   </head>
   <body class="signed-out">
@@ -374,15 +374,38 @@
           <article class="task-card">
             <div class="task-card-content">
               <div class="task-card-main">
-                <div class="task-title-block">
-                  <button type="button" class="task-title-toggle" aria-expanded="false"></button>
-                  <p class="task-project-name" hidden></p>
-                  <p class="description task-description" tabindex="0" aria-label="Описание задачи" hidden></p>
+                <div class="task-heading">
+                  <div class="task-title-block">
+                    <button type="button" class="task-title-toggle" aria-expanded="false"></button>
+                    <p class="task-project-name" hidden></p>
+                    <p class="description task-description" tabindex="0" aria-label="Описание задачи" hidden></p>
+                  </div>
+                  <details class="action-menu task-menu">
+                    <summary aria-label="Действия с задачей"></summary>
+                    <div class="menu-items task-card-actions">
+                      <details class="task-action task-status-action" name="task-actions">
+                        <summary>Сменить статус</summary>
+                        <form class="task-status-form">
+                          <label>Статус <select name="status">
+                          <option value="todo">К выполнению</option>
+                          <option value="in_progress">В работе</option>
+                          <option value="done">Готово</option>
+                          </select></label>
+                          <button type="submit">Сохранить статус</button>
+                        </form>
+                      </details>
+                      <button type="button" class="task-edit-trigger">Редактировать задачу</button>
+                    </div>
+                  </details>
                 </div>
                 <div class="task-field task-assignee"><span>Исполнитель</span><strong></strong></div>
                 <div class="task-field task-status"><span>Статус</span></div>
                 <div class="task-field task-priority"><span>Приоритет</span></div>
-                <div class="task-field task-deadline"><span>Дедлайн</span><strong></strong></div>
+                <div class="task-field task-deadline">
+                  <span class="sr-only">Дедлайн</span>
+                  <span class="task-due-date"><time></time></span>
+                  <span class="overdue-badge">Просрочена</span>
+                </div>
               </div>
               <div class="task-edit-panel" hidden>
                 <form class="task-edit-form" novalidate>
@@ -410,23 +433,6 @@
                 </form>
               </div>
             </div>
-            <details class="action-menu task-menu">
-              <summary aria-label="Действия с задачей"></summary>
-              <div class="menu-items task-card-actions">
-                <details class="task-action task-status-action" name="task-actions">
-                  <summary>Сменить статус</summary>
-                  <form class="task-status-form">
-                    <label>Статус <select name="status">
-                    <option value="todo">К выполнению</option>
-                    <option value="in_progress">В работе</option>
-                    <option value="done">Готово</option>
-                    </select></label>
-                    <button type="submit">Сохранить статус</button>
-                  </form>
-                </details>
-                <button type="button" class="task-edit-trigger">Редактировать задачу</button>
-              </div>
-            </details>
           </article>
         </template>
       </body>
