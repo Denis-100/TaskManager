@@ -1,0 +1,32 @@
+name: taskmanager
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: taskmanager
+      POSTGRES_USER: taskmanager
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "taskmanager", "-d", "taskmanager"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    environment:
+      TASKMANAGER_DOCKER: "1"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./config.docker.local.json:/app/config.local.json:ro
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  postgres_data:

@@ -1,0 +1,10 @@
+{
+    "host": "db",
+    "port": 5432,
+    "user": "taskmanager",
+    "password": "",
+    "database": "taskmanager",
+    "test_database": "taskmanager_test",
+    "jwt_secret": "",
+    "min_deadline_minutes": 30
+}

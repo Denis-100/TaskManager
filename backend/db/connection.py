@@ -1,3 +1,4 @@
+import os
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
@@ -15,7 +16,14 @@ def initialize_database(engine: Engine) -> None:
         if session.scalar(main_admin) is not None:
             return
 
-        if engine.url.host not in ("127.0.0.1", "localhost", "::1"):
+        is_local = engine.url.host in ("127.0.0.1", "localhost", "::1")
+
+        is_docker = (
+                engine.url.host == "db"
+                and os.getenv("TASKMANAGER_DOCKER") == "1"
+        )
+
+        if not (is_local or is_docker):
             raise ValueError(
                 "Главного администратора можно создать только в локальной БД."
             )
