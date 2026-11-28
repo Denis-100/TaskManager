@@ -5,6 +5,76 @@ TaskManager — веб-приложение для работы с проект�
 Руководитель ведёт проекты и распределяет задачи.
 Участник видит свои проекты и назначенные задачи и меняет их статус.
 
+## Запуск через Docker Compose
+
+Для запуска необходим установленный и запущенный Docker Desktop.
+
+1. Склонируйте репозиторий:
+
+   ```powershell
+   git clone https://github.com/Denis-100/TaskManager.git
+   cd TaskManager
+   ```
+
+2. Создайте файлы конфигурации:
+
+   ```powershell
+   Copy-Item .env.example .env
+   Copy-Item config.docker.example.json config.docker.local.json
+   ```
+
+3. Укажите пароль PostgreSQL в `.env` и тот же пароль
+   в поле `password` файла `config.docker.local.json`.
+   В поле `jwt_secret` укажите случайный секретный ключ
+   длиной не менее 32 байт.
+
+4. Запустите приложение:
+
+   ```powershell
+   docker compose up --build
+   ```
+
+Приложение: http://localhost:8000
+
+Swagger: http://localhost:8000/docs
+
+При первом запуске автоматически создаются база данных,
+таблицы и главный администратор.
+
+Логин: `admin`, пароль: `admin`.
+После первого входа рекомендуется изменить пароль.
+
+### Управление контейнерами
+
+| Команда | Назначение |
+| --- | --- |
+| `docker compose up -d` | Запуск в фоне |
+| `docker compose stop` | Остановка |
+| `docker compose start` | Повторный запуск |
+| `docker compose up -d --build` | Пересборка и запуск |
+| `docker compose ps` | Состояние контейнеров |
+| `docker compose logs -f` | Просмотр логов |
+| `docker compose down` | Остановка и удаление контейнеров |
+
+Данные PostgreSQL сохраняются в volume `postgres_data`.
+Команда `docker compose down -v` удаляет хранилище вместе с данными.
+
+Для подключения через pgAdmin используйте адрес
+`127.0.0.1`, порт `5433`, базу и пользователя `taskmanager`.
+
+### Заполнение демонстрационными данными
+
+При запущенных контейнерах выполните:
+
+```powershell
+docker compose exec app python seed.py
+```
+
+При использовании Docker устанавливать Python и PostgreSQL
+на компьютер отдельно не требуется.
+
+Обычный запуск через PyCharm также поддерживается.
+
 ## Первый запуск на Windows
 
 1. Склонируйте репозиторий и откройте его в PyCharm.
